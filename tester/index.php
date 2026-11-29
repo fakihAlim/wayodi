@@ -90,6 +90,9 @@ $apiToken = $_SESSION['wa_api_token'] ?? '';
                 <button onclick="switchTab('tab-media')" id="btn-tab-media" class="tab-btn px-3.5 py-2 rounded-lg font-medium transition flex items-center gap-1.5 text-slate-300 hover:text-white hover:bg-slate-700/50">
                     📎 Media & Dokumen
                 </button>
+                <button onclick="switchTab('tab-broadcast')" id="btn-tab-broadcast" class="tab-btn px-3.5 py-2 rounded-lg font-medium transition flex items-center gap-1.5 text-slate-300 hover:text-white hover:bg-slate-700/50">
+                    📢 Broadcast Massal
+                </button>
                 <button onclick="switchTab('tab-check')" id="btn-tab-check" class="tab-btn px-3.5 py-2 rounded-lg font-medium transition flex items-center gap-1.5 text-slate-300 hover:text-white hover:bg-slate-700/50">
                     🔍 Cek Nomor WA
                 </button>
@@ -216,6 +219,70 @@ $apiToken = $_SESSION['wa_api_token'] ?? '';
                         </button>
                     </div>
                 </form>
+            </div>
+
+            <!-- Tab Content: Broadcast Massal (Pemisah Titik Koma & CSV) -->
+            <div id="tab-broadcast" class="tab-pane hidden bg-slate-800/60 rounded-2xl border border-slate-700/80 p-5 shadow-xl">
+                <div class="mb-4">
+                    <h2 class="text-base font-semibold text-white">Broadcast WhatsApp Massal</h2>
+                    <p class="text-xs text-slate-400">Kirim pesan ke banyak nomor sekaligus menggunakan pemisah <b>titik koma (;)</b> atau unggah file CSV.</p>
+                </div>
+
+                <form id="formBroadcast" onsubmit="handleSendBroadcast(event)" class="space-y-4">
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="block text-xs font-semibold text-slate-300">
+                                Daftar Nomor Tujuan (Pemisah Titik Koma <code class="font-mono text-emerald-400 font-bold">;</code>, Koma, atau Enter)
+                            </label>
+                            <span id="broadcastCounterBadge" class="text-[11px] text-emerald-400 font-semibold bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded">
+                                0 nomor terdeteksi
+                            </span>
+                        </div>
+                        <textarea id="broadcastNumbersInput" name="raw_numbers" rows="4" oninput="updateBroadcastCounter()"
+                            placeholder="Contoh: 081234567890; 081987654321; 6285712345678&#10;Atau dengan nama: Budi|081234567890; Siti|081987654321"
+                            class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2.5 text-slate-100 placeholder-slate-500 font-mono text-xs focus:outline-none focus:border-emerald-500 transition"></textarea>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-300 mb-1">Atau Upload File CSV / TXT</label>
+                            <input type="file" name="csv_file" accept=".csv,.txt" onchange="handleCsvSelected(event)"
+                                class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-400 text-xs file:mr-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-[11px] file:font-semibold file:bg-slate-700 file:text-white">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-300 mb-1">Jeda Delay Antar Pesan (Anti-Ban)</label>
+                            <div class="flex items-center gap-2">
+                                <input type="number" name="delay_seconds" min="1" max="120" value="5"
+                                    class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 text-xs focus:outline-none focus:border-emerald-500 transition">
+                                <span class="text-xs text-slate-400 whitespace-nowrap">detik/nomor</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="block text-xs font-semibold text-slate-300">Template Pesan Broadcast *</label>
+                            <span class="text-[11px] text-slate-400">Variabel: <code class="text-emerald-400 font-mono">{name}</code>, <code class="text-emerald-400 font-mono">{phone}</code></span>
+                        </div>
+                        <textarea name="text" rows="4" required placeholder="Halo {name}, dapatkan penawaran spesial hari ini! Hubungi kami untuk info lebih lanjut..."
+                            class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2.5 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"></textarea>
+                    </div>
+
+                    <div class="pt-2 flex justify-end">
+                        <button type="submit" id="btnSubmitBroadcast" class="px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs shadow-lg shadow-emerald-600/30 transition flex items-center gap-2">
+                            <span>🚀 Mulai Broadcast Massal</span>
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/>
+                            </svg>
+                        </button>
+                    </div>
+                </form>
+
+                <!-- Box Hasil Eksekusi Broadcast -->
+                <div id="broadcastResultContainer" class="mt-4 hidden p-4 bg-slate-900/90 rounded-xl border border-slate-700">
+                    <div id="broadcastResultSummary" class="text-xs text-slate-200 font-medium mb-2"></div>
+                    <div id="broadcastResultTable" class="max-h-48 overflow-y-auto text-xs font-mono"></div>
+                </div>
             </div>
 
             <!-- Tab Content 3: Cek Nomor WhatsApp -->
@@ -694,6 +761,101 @@ $apiToken = $_SESSION['wa_api_token'] ?? '';
                 switchTab('tab-text');
             } catch (err) {
                 alert('Gagal menyimpan pengaturan.');
+            }
+        }
+
+        // Broadcast Massal Helper & Handlers
+        function updateBroadcastCounter() {
+            const raw = document.getElementById('broadcastNumbersInput').value;
+            const tokens = raw.split(/[;,\r\n]+/);
+            let count = 0;
+            const seen = {};
+            tokens.forEach(t => {
+                let clean = t.split('|')[1] || t;
+                clean = clean.replace(/[^0-9]/g, '');
+                if (clean.length >= 7 && !seen[clean]) {
+                    seen[clean] = true;
+                    count++;
+                }
+            });
+            document.getElementById('broadcastCounterBadge').textContent = `${count} nomor terdeteksi`;
+        }
+
+        function handleCsvSelected(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+                const text = evt.target.result;
+                const lines = text.split(/[\r\n]+/);
+                const numbers = [];
+                lines.forEach((line, idx) => {
+                    if (!line.trim()) return;
+                    let cols = line.split(/[;,]/);
+                    let first = cols[0].trim().toLowerCase();
+                    if (idx === 0 && ['phone', 'nomor', 'no_hp', 'telepon', 'whatsapp', 'wa', 'number'].includes(first)) return;
+                    let phone = (cols[0] || '').replace(/[^0-9]/g, '');
+                    let name = cols[1] ? cols[1].trim() : '';
+                    if (phone.length >= 7) {
+                        numbers.push(name ? `${name}|${phone}` : phone);
+                    }
+                });
+                if (numbers.length > 0) {
+                    const input = document.getElementById('broadcastNumbersInput');
+                    input.value = numbers.join('; ');
+                    updateBroadcastCounter();
+                    alert(`✅ ${numbers.length} nomor dari berkas ${file.name} berhasil dimuat ke kotak nomor!`);
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        async function handleSendBroadcast(e) {
+            e.preventDefault();
+            const btn = document.getElementById('btnSubmitBroadcast');
+            btn.disabled = true;
+            btn.innerHTML = '⏳ Menjadwalkan Broadcast...';
+
+            const form = new FormData(e.target);
+            form.append('action', 'send_broadcast');
+
+            const start = performance.now();
+            try {
+                const res = await fetch('api.php', { method: 'POST', body: form });
+                const data = await res.json();
+                const duration = Math.round(performance.now() - start);
+                renderJson(data, 'POST', '/api/v1/messages (Broadcast)', res.status, duration);
+
+                if (data.success && data.summary) {
+                    const sum = data.summary;
+                    const container = document.getElementById('broadcastResultContainer');
+                    const summaryBox = document.getElementById('broadcastResultSummary');
+                    const tableBox = document.getElementById('broadcastResultTable');
+                    container.classList.remove('hidden');
+
+                    summaryBox.innerHTML = `✅ <b>Broadcast Berhasil Dijadwalkan!</b> ${sum.queued_successfully} dari ${sum.total_detected} nomor berhasil masuk antrean anti-ban (Jeda: ${sum.interval_seconds} detik/pesan). ${sum.duplicates_removed} nomor duplikat dibersihkan.`;
+
+                    let html = '<div class="space-y-1">';
+                    data.data.forEach(item => {
+                        html += `<div class="flex items-center justify-between py-1 border-b border-slate-800">
+                            <span>${item.name} (${item.phone})</span>
+                            <span class="${item.status === 'queued' ? 'text-emerald-400' : 'text-red-400'} font-semibold">
+                                ${item.status === 'queued' ? 'Antre (Jeda ' + item.delay_seconds + 's)' : 'Gagal: ' + item.error}
+                            </span>
+                        </div>`;
+                    });
+                    html += '</div>';
+                    tableBox.innerHTML = html;
+
+                    alert(`🎉 Sukses! ${sum.queued_successfully} pesan broadcast berhasil dijadwalkan ke antrean WhatsApp!`);
+                } else {
+                    alert('⚠️ Gagal: ' + (data.error?.message || 'Terjadi kesalahan sistem'));
+                }
+            } catch (err) {
+                renderJson({ error: err.message }, 'POST', '/api/v1/messages (Broadcast)', 500, 0);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '🚀 Mulai Broadcast Massal';
             }
         }
 

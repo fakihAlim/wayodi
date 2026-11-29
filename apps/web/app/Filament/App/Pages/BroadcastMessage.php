@@ -1,0 +1,312 @@
+<?php
+
+namespace App\Filament\App\Pages;
+
+use App\Filament\App\Resources\MessageResource;
+use App\Models\Device;
+use App\Models\Tenant;
+use App\Services\MessageDispatcher;
+use BackedEnum;
+use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
+use Filament\Pages\Page;
+use Livewire\WithFileUploads;
+use Throwable;
+use UnitEnum;
+
+class BroadcastMessage extends Page
+{
+    use WithFileUploads;
+
+    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-megaphone';
+
+    protected static ?string $navigationLabel = 'Broadcast Massal';
+
+    protected static ?string $title = 'Kirim Pesan WhatsApp Massal (Broadcast)';
+
+    protected static string | UnitEnum | null $navigationGroup = 'Operasional WA';
+
+    protected static ?int $navigationSort = 4;
+
+    protected string $view = 'filament.app.pages.broadcast-message';
+
+    public string $deviceId = '';
+
+    public string $inputMethod = 'paste'; // 'paste' atau 'csv'
+
+    public string $rawNumbers = '';
+
+    public $csvFile = null;
+
+    public string $messageType = 'text';
+
+    public string $textBody = '';
+
+    public string $mediaUrl = '';
+
+    public $uploadedFile = null;
+
+    public int $delayIntervalSec = 5;
+
+    public bool $simulateTyping = true;
+
+    /** @var array<int, array{phone: string, name: string}> */
+    public array $parsedRecipients = [];
+
+    public int $duplicateCount = 0;
+
+    public function mount(): void
+    {
+        /** @var Tenant|null $tenant */
+        $tenant = Filament::getTenant();
+        if ($tenant) {
+            $firstConnected = Device::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('status', 'connected')
+                ->value('id');
+            $this->deviceId = (string) ($firstConnected ?? Device::query()->where('tenant_id', $tenant->id)->value('id') ?? '');
+        }
+    }
+
+    public function updatedRawNumbers(): void
+    {
+        $this->parseRecipients();
+    }
+
+    public function updatedCsvFile(): void
+    {
+        $this->parseRecipients();
+    }
+
+    public function updatedInputMethod(): void
+    {
+        $this->parseRecipients();
+    }
+
+    public function parseRecipients(): void
+    {
+        $recipients = [];
+        $duplicates = 0;
+        $seen = [];
+
+        if ($this->inputMethod === 'paste') {
+            // Pisahkan berdasarkan titik koma (;), koma (,), atau baris baru (enter)
+            $tokens = preg_split('/[;,\r\n]+/', (string) $this->rawNumbers);
+            if (is_array($tokens)) {
+                foreach ($tokens as $token) {
+                    $token = trim((string) $token);
+                    if ($token === '') {
+                        continue;
+                    }
+
+                    // Mendukung format "Nama|Nomor" atau "Nomor"
+                    $parts = explode('|', $token);
+                    if (count($parts) >= 2) {
+                        $name = trim($parts[0]);
+                        $phone = trim($parts[1]);
+                    } else {
+                        $name = 'Pelanggan';
+                        $phone = $token;
+                    }
+
+                    // Bersihkan karakter selain digit
+                    $cleanPhone = preg_replace('/[^0-9]/', '', $phone);
+                    if (strlen($cleanPhone) < 7) {
+                        continue;
+                    }
+
+                    // Normalisasi 08... ke 628...
+                    if (str_starts_with($cleanPhone, '0')) {
+                        $cleanPhone = '62' . substr($cleanPhone, 1);
+                    }
+
+                    if (isset($seen[$cleanPhone])) {
+                        $duplicates++;
+                        continue;
+                    }
+
+                    $seen[$cleanPhone] = true;
+                    $recipients[] = [
+                        'phone' => $cleanPhone,
+                        'name' => $name,
+                    ];
+                }
+            }
+        } elseif ($this->inputMethod === 'csv' && $this->csvFile) {
+            $path = $this->csvFile->getRealPath();
+            if ($path && file_exists($path)) {
+                $handle = fopen($path, 'r');
+                if ($handle !== false) {
+                    $isHeader = true;
+                    $phoneCol = 0;
+                    $nameCol = 1;
+
+                    while (($row = fgetcsv($handle, 1000, ',')) !== false) {
+                        // Jika delimiternya titik koma di CSV
+                        if (count($row) === 1 && str_contains($row[0], ';')) {
+                            $row = str_getcsv($row[0], ';');
+                        }
+
+                        if (empty($row) || empty(trim($row[0] ?? ''))) {
+                            continue;
+                        }
+
+                        if ($isHeader) {
+                            $isHeader = false;
+                            // Cek apakah baris 1 header (cth: phone, nomor, hp, telepon)
+                            $firstVal = strtolower(trim($row[0]));
+                            if (in_array($firstVal, ['phone', 'nomor', 'no_hp', 'telepon', 'whatsapp', 'wa', 'number', 'kontak'], true)) {
+                                $phoneCol = 0;
+                                $nameCol = 1;
+                                continue;
+                            }
+                        }
+
+                        $phone = trim($row[$phoneCol] ?? '');
+                        $name = trim($row[$nameCol] ?? 'Pelanggan');
+
+                        $cleanPhone = preg_replace('/[^0-9]/', '', $phone);
+                        if (strlen($cleanPhone) < 7) {
+                            continue;
+                        }
+
+                        if (str_starts_with($cleanPhone, '0')) {
+                            $cleanPhone = '62' . substr($cleanPhone, 1);
+                        }
+
+                        if (isset($seen[$cleanPhone])) {
+                            $duplicates++;
+                            continue;
+                        }
+
+                        $seen[$cleanPhone] = true;
+                        $recipients[] = [
+                            'phone' => $cleanPhone,
+                            'name' => $name,
+                        ];
+                    }
+                    fclose($handle);
+                }
+            }
+        }
+
+        $this->parsedRecipients = $recipients;
+        $this->duplicateCount = $duplicates;
+    }
+
+    public function sendBroadcast(MessageDispatcher $dispatcher): void
+    {
+        $this->parseRecipients();
+
+        $this->validate([
+            'deviceId' => ['required', 'string'],
+            'messageType' => ['required', 'in:text,image,document,video,audio'],
+            'textBody' => ['nullable', 'string', 'max:10000'],
+            'mediaUrl' => ['nullable', 'url', 'max:500'],
+            'uploadedFile' => ['nullable', 'file', 'max:16384'],
+            'delayIntervalSec' => ['required', 'integer', 'min:1', 'max:300'],
+        ]);
+
+        if (empty($this->parsedRecipients)) {
+            Notification::make()
+                ->title('Tidak ada nomor tujuan valid yang terdeteksi')
+                ->body('Pastikan Anda telah memasukkan daftar nomor telepon dengan format yang benar.')
+                ->warning()
+                ->send();
+            return;
+        }
+
+        /** @var Tenant|null $tenant */
+        $tenant = Filament::getTenant();
+        $device = Device::query()
+            ->where('tenant_id', $tenant?->id)
+            ->find($this->deviceId);
+
+        if (! $device || $device->status !== 'connected') {
+            Notification::make()
+                ->title('Perangkat WhatsApp belum terhubung')
+                ->body('Pastikan perangkat yang dipilih berstatus CONNECTED.')
+                ->danger()
+                ->send();
+            return;
+        }
+
+        if ($this->messageType === 'text' && trim($this->textBody) === '') {
+            Notification::make()->title('Isi template pesan teks wajib diisi')->warning()->send();
+            return;
+        }
+
+        if ($this->messageType !== 'text' && ! $this->uploadedFile && trim($this->mediaUrl) === '') {
+            Notification::make()->title('Unggah berkas atau isi URL media terlebih dahulu')->warning()->send();
+            return;
+        }
+
+        $total = count($this->parsedRecipients);
+        $queuedCount = 0;
+        $staggeredBase = max(1, $this->delayIntervalSec);
+
+        try {
+            foreach ($this->parsedRecipients as $idx => $recipient) {
+                // Ganti tag variabel dinamis {name} dan {phone}
+                $personalizedText = str_replace(
+                    ['{name}', '{phone}', '{nama}', '{nomor}'],
+                    [$recipient['name'], $recipient['phone'], $recipient['name'], $recipient['phone']],
+                    $this->textBody
+                );
+
+                // Delay bertingkat agar pengiriman pesan tersebar rapi secara asinkron
+                $delaySec = $idx * $staggeredBase;
+
+                $dispatcher->queueOutbound($device, [
+                    'to' => $recipient['phone'],
+                    'type' => $this->messageType,
+                    'text' => $personalizedText ?: null,
+                    'media_url' => $this->mediaUrl ?: null,
+                    'file' => $this->uploadedFile,
+                    'source' => 'broadcast',
+                    'options' => [
+                        'typing' => $this->simulateTyping,
+                        'delay_seconds' => $delaySec,
+                    ],
+                    'metadata' => [
+                        'broadcast' => true,
+                        'recipient_name' => $recipient['name'],
+                        'batch_index' => $idx + 1,
+                        'batch_total' => $total,
+                    ],
+                ]);
+
+                $queuedCount++;
+            }
+
+            $estMinutes = ceil(($total * $staggeredBase) / 60);
+
+            Notification::make()
+                ->title("Broadcast Berhasil Dijadwalkan!")
+                ->body("{$queuedCount} pesan berhasil dimasukkan ke antrean anti-ban. Estimasi selesai ~{$estMinutes} menit.")
+                ->success()
+                ->send();
+
+            $this->redirect(MessageResource::getUrl('index'));
+        } catch (Throwable $e) {
+            Notification::make()
+                ->title('Gagal menjadwalkan broadcast')
+                ->body($e->getMessage())
+                ->danger()
+                ->send();
+        }
+    }
+
+    public function getDevicesProperty()
+    {
+        $tenant = Filament::getTenant();
+        if (! $tenant) {
+            return collect();
+        }
+
+        return Device::query()
+            ->where('tenant_id', $tenant->id)
+            ->orderByDesc('status')
+            ->get();
+    }
+}
