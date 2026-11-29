@@ -25,7 +25,7 @@ echo "==> [2/6] Menarik dependensi whatsmeow & kompilasi pure-Go binary (CGO_ENA
 cd "${REPO_ENGINE_DIR}"
 go get go.mau.fi/whatsmeow@latest google.golang.org/protobuf@latest modernc.org/sqlite@latest
 go mod tidy
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /tmp/wa-engine ./cmd/server
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags="-s -w" -o /tmp/wa-engine ./cmd/server
 
 echo "==> [3/6] Menyiapkan user khusus 'waengine' dan direktori sesi..."
 if ! id -u waengine >/dev/null 2>&1; then
@@ -46,7 +46,7 @@ WA_NODE_ID=local-node-1
 WA_LISTEN_ADDR=127.0.0.1:8081
 WA_INTERNAL_SECRET=${SECRET}
 WA_SESSIONS_DIR=${DATA_DIR}
-WA_LARAVEL_CALLBACK_URL=http://127.0.0.1:8000/api/internal/wa-events
+WA_LARAVEL_CALLBACK_URL=https://wa.yodi.my.id/api/internal/wa-events
 WA_LOG_LEVEL=INFO
 WA_MAX_MEDIA_MB=16
 EOF
