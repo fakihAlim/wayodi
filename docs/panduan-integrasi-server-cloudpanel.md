@@ -1,108 +1,128 @@
-# Panduan Integrasi & Deployment ke Server Ubuntu 24.04 (CloudPanel)
+# Panduan Integrasi & Deployment Server: wa.yodi.my.id (CloudPanel)
 
-Panduan ini disusun khusus mengikuti spesifikasi server Anda (**Ubuntu 24.04 LTS, 8 GB RAM, 4 vCPU, 100 GB SSD, CloudPanel + Nginx + MariaDB + Redis**) agar instalasi berjalan ringan dan **100% aman berdampingan dengan website lain** yang sudah berjalan di CloudPanel.
+Panduan ini disesuaikan khusus dengan kredensial server Anda di Contabo/CloudPanel:
+- **Domain:** `wa.yodi.my.id`
+- **Site User:** `wa-yodi`
+- **Path Root Proyek:** `/home/wa-yodi/htdocs/wa.yodi.my.id`
+- **GitHub Repository:** `https://github.com/fakihAlim/wayodi.git`
 
 ---
 
-## Tahap 1: Buat Site & Database di Dashboard CloudPanel
+> [!NOTE]
+> ### Mengenal Dua User di Server Anda:
+> 1. **`wa-yodi` (Site User):** User biasa khusus website ini (tidak punya hak `sudo`). Digunakan untuk mengelola file web, git clone, composer, dan artisan.
+> 2. **`root`:** User administrator server VPS Contabo Anda. Digunakan untuk instalasi systemd, supervisor, dan menjalankan service background.
+> 
+> *Jika terminal Anda menampilkan `wa-yodi@vmi...$`, Anda **sudah** berada di user `wa-yodi` (tidak perlu mengetik `sudo su - wa-yodi`). Untuk berpindah ke `root`, ketik `su -` lalu masukkan password root VPS Anda.*
 
-1. **Buat Site Baru di CloudPanel:**
-   - Masuk ke CloudPanel → klik **+ Add Site** → pilih **Create a PHP Site**.
-   - **Application:** pilih *Laravel 11 / 12* (kompatibel penuh dengan Laravel 13).
-   - **Domain Name:** masukkan domain/subdomain Anda, misal `wa.domainanda.com`.
-   - **Site User:** misal `wagateway` (catat nama user ini).
-   - **PHP Version:** pilih **8.3** (atau **8.4**).
-   - Klik **Create**.
+---
 
-2. **Ubah Root Directory ke `apps/web/public`:**
-   - Buka menu site `wa.domainanda.com` di CloudPanel → tab **Settings** (atau **Vhost**).
-   - Ubah **Root Directory** menjadi:
+## Tahap 1: Pengaturan di Dashboard CloudPanel
+
+1. **Pastikan Root Directory Benar:**
+   - Masuk ke CloudPanel &rarr; buka site **`wa.yodi.my.id`** &rarr; tab **Settings**.
+   - Pada kolom **Root Directory \***, isi:
      ```text
-     /home/wagateway/htdocs/wa.domainanda.com/apps/web/public
+     wa.yodi.my.id/apps/web/public
      ```
-   - Klik **Save** (dengan struktur ini, saat nanti update fitur SaaS Fase 2 cukup `git pull` dari satu repositori utuh).
+     *(Pastikan teks abu-abu di bawahnya tertulis `/home/wa-yodi/htdocs/wa.yodi.my.id/apps/web/public`).*
+   - Klik **Save**.
 
-3. **Aktifkan SSL Gratis (HTTPS):**
-   - Pastikan DNS `A Record` subdomain `wa.domainanda.com` sudah mengarah ke IP VPS Anda.
-   - Buka tab **SSL/TLS** → **Actions** → **New Let's Encrypt Certificate** → **Create and Install**.
-
-4. **Buat Database MariaDB:**
-   - Buka tab **Databases** → klik **Add Database**.
-   - Contoh:
+2. **Buat Database MariaDB:**
+   - Buka tab **Databases** &rarr; **Add Database**.
+   - Masukkan contoh:
      - **Database Name:** `wagateway_db`
      - **Database User Name:** `wagateway_user`
-     - **Database User Password:** *(buat password kuat)*
+     - **Database User Password:** *(buat password kuat dan catat)*
 
 ---
 
-## Tahap 2: Upload Kode & Pasang Go WhatsApp Engine (`wa-engine`)
+## Tahap 2: Clone Repository (Sebagai User `wa-yodi`)
 
-Masuk ke SSH server Anda, lalu unggah/clone proyek ke folder site CloudPanel:
+Buka terminal SSH Anda. Karena Anda login sebagai **`wa-yodi`**:
 
 ```bash
-# 1. Masuk sebagai user site CloudPanel untuk menaruh kode proyek
-sudo su - wagateway
-cd /home/wagateway/htdocs/wa.domainanda.com
-rm -rf *
+# 1. Pindah ke direktori website
+cd /home/wa-yodi/htdocs/wa.yodi.my.id
 
-# Clone dari Git Anda (atau upload zip proyek webapi ke folder ini)
-# git clone <URL_REPO_ANDA> .
+# 2. Bersihkan file bawaan CloudPanel
+rm -rf * .env* .git*
+
+# 3. Clone repository dari GitHub
+git clone https://github.com/fakihAlim/wayodi.git .
+```
+
+---
+
+## Tahap 3: Pasang & Kompilasi Go Engine (Sebagai User `root`)
+
+Langkah ini memerlukan akses administrator. Pindah ke `root`:
+
+```bash
+# Masuk sebagai root (masukkan password root VPS Anda saat diminta)
+su -
+```
+
+Jalankan skrip instalasi otomatis:
+
+```bash
+bash /home/wa-yodi/htdocs/wa.yodi.my.id/deploy/scripts/install-wa-engine.sh
+```
+
+Skrip ini akan otomatis:
+- Mengunduh & memasang Go toolchain jika belum ada.
+- Mengompilasi engine whatsmeow (`CGO_ENABLED=0`).
+- Mengamankan memori dengan batas `MemoryMax=1536M` agar RAM VPS tetap hemat.
+- Menjalankan `wa-engine.service` di `127.0.0.1:8081`.
+
+Setelah selesai, periksa file konfigurasi engine:
+
+```bash
+cat /opt/wa-engine/.env
+```
+
+Salin nilai `WA_INTERNAL_SECRET` yang tercetak (misal: `a1b2c3...`). Pastikan `WA_LARAVEL_CALLBACK_URL` mengarah ke domain Anda:
+```ini
+WA_LARAVEL_CALLBACK_URL=https://wa.yodi.my.id/api/internal/wa-events
+```
+
+Jika ada yang diedit, restart service engine:
+```bash
+systemctl restart wa-engine
+```
+
+---
+
+## Tahap 4: Konfigurasi Laravel 13 & Filament v5 (Sebagai User `wa-yodi`)
+
+Keluar dari `root` dan kembali ke user `wa-yodi`:
+
+```bash
 exit
 ```
+*(Prompt terminal kembali menjadi `wa-yodi@...$`)*
 
-Selanjutnya, jalankan **skrip kompilasi & instalasi otomatis Go WhatsApp Engine** sebagai `root` (skrip ini otomatis memasang Go jika belum ada, mengompilasi `whatsmeow` *pure-Go* tanpa membebani sistem, membatasi RAM `MemoryMax=1536M`, dan menyalakan `wa-engine.service` di `127.0.0.1:8081`):
-
-```bash
-sudo bash /home/wagateway/htdocs/wa.domainanda.com/deploy/scripts/install-wa-engine.sh
-```
-
-Setelah skrip selesai, catat nilai `WA_INTERNAL_SECRET` dari file `/opt/wa-engine/.env`:
+Sekarang masuk ke folder aplikasi web:
 
 ```bash
-sudo cat /opt/wa-engine/.env
-```
+cd /home/wa-yodi/htdocs/wa.yodi.my.id/apps/web
 
-Sesuaikan baris `WA_LARAVEL_CALLBACK_URL` di `/opt/wa-engine/.env` dengan domain asli Anda:
-
-```ini
-WA_NODE_ID=local-node-1
-WA_LISTEN_ADDR=127.0.0.1:8081
-WA_INTERNAL_SECRET=salin_secret_panjang_ini_ke_env_laravel
-WA_SESSIONS_DIR=/var/lib/wa-engine/sessions
-WA_LARAVEL_CALLBACK_URL=https://wa.domainanda.com/api/internal/wa-events
-WA_LOG_LEVEL=INFO
-WA_MAX_MEDIA_MB=16
-```
-
-Restart `wa-engine` setelah mengedit URL callback:
-
-```bash
-sudo systemctl restart wa-engine
-```
-
----
-
-## Tahap 3: Konfigurasi Laravel 13 + Filament v5
-
-Jalankan perintah berikut sebagai Site User (`wagateway`) agar izin kepemilikan file sesuai aturan CloudPanel:
-
-```bash
-sudo su - wagateway
-cd /home/wagateway/htdocs/wa.domainanda.com/apps/web
-
+# Salin file environment
 cp .env.example .env
+
+# Edit .env
 nano .env
 ```
 
-Sesuaikan bagian penting berikut di `.env`:
+Sesuaikan baris-baris berikut di `.env`:
 
 ```ini
 APP_NAME="WA Gateway"
 APP_ENV=production
 APP_DEBUG=false
-APP_URL=https://wa.domainanda.com
+APP_URL=https://wa.yodi.my.id
 
-# MariaDB CloudPanel
+# MariaDB CloudPanel (sesuai yang Anda buat di Tahap 1)
 DB_CONNECTION=mariadb
 DB_HOST=127.0.0.1
 DB_PORT=3306
@@ -110,7 +130,7 @@ DB_DATABASE=wagateway_db
 DB_USERNAME=wagateway_user
 DB_PASSWORD=password_db_anda
 
-# Gunakan index Redis terpisah (mis. 3 & 4) agar tidak bentrok dengan web lain di CloudPanel
+# Redis CloudPanel (Gunakan index terpisah agar tidak bentrok)
 CACHE_STORE=redis
 QUEUE_CONNECTION=redis
 SESSION_DRIVER=redis
@@ -121,147 +141,130 @@ REDIS_PORT=6379
 REDIS_DB=3
 REDIS_CACHE_DB=4
 
-# Konfigurasi WA Gateway & Akun Login Pertama Anda
+# WA Gateway Engine
 SAAS_REGISTRATION_ENABLED=false
 WA_DEFAULT_COUNTRY_CODE=62
 WA_MEDIA_RETENTION_DAYS=7
 WA_NODE_ID=local-node-1
 WA_ENGINE_URL=http://127.0.0.1:8081
-WA_INTERNAL_SECRET=isi_sama_persis_dengan_secret_di_opt_wa_engine_env
+WA_INTERNAL_SECRET=masukkan_secret_yang_disalin_dari_Tahap_3
 
-WA_OWNER_NAME="Nama Anda"
-WA_OWNER_EMAIL="emailanda@domain.com"
+# Akun Login Utama Anda
+WA_OWNER_NAME="Yodi"
+WA_OWNER_EMAIL="admin@yodi.my.id"
 WA_OWNER_PASSWORD="PasswordKuatAnda123!"
 ```
+*Simpan file dengan menekan `Ctrl + O`, lalu `Enter`, lalu `Ctrl + X`.*
 
-Jalankan instalasi paket produksi, migrasi database, *seeding* akun pemilik, dan optimasi cache Laravel 13 + Filament v5:
+Jalankan instalasi dependensi, migrasi tabel, dan optimasi:
 
 ```bash
 php8.3 /usr/local/bin/composer install --no-dev --optimize-autoloader
 php8.3 artisan key:generate --force
 php8.3 artisan migrate --seed --force
 php8.3 artisan storage:link
+php8.3 artisan filament:assets
 php8.3 artisan filament:optimize
 php8.3 artisan optimize
+```
+
+---
+
+## Tahap 5: Aktifkan Background Queue Worker & Cronjob
+
+### A. Supervisor Worker (Sebagai `root`):
+Pindah kembali ke `root`:
+
+```bash
+su -
+```
+
+Salin dan sesuaikan konfigurasi supervisor:
+
+```bash
+apt update && apt install -y supervisor
+
+cat > /etc/supervisor/conf.d/wagateway-worker.conf << 'EOF'
+[program:wagateway-wa-outbound]
+process_name=%(program_name)s_%(process_num)02d
+command=/usr/bin/php8.3 /home/wa-yodi/htdocs/wa.yodi.my.id/apps/web/artisan queue:work redis --queue=wa-outbound --sleep=1 --tries=1 --timeout=90 --memory=256 --max-jobs=1000
+autostart=true
+autorestart=true
+stopasgroup=true
+killasgroup=true
+user=wa-yodi
+numprocs=2
+redirect_stderr=true
+stdout_logfile=/home/wa-yodi/logs/worker-wa-outbound.log
+stopwaitsecs=30
+
+[program:wagateway-webhooks]
+process_name=%(program_name)s_%(process_num)02d
+command=/usr/bin/php8.3 /home/wa-yodi/htdocs/wa.yodi.my.id/apps/web/artisan queue:work redis --queue=webhooks,default --sleep=2 --tries=3 --timeout=30 --memory=256 --max-jobs=1000
+autostart=true
+autorestart=true
+stopasgroup=true
+killasgroup=true
+user=wa-yodi
+numprocs=2
+redirect_stderr=true
+stdout_logfile=/home/wa-yodi/logs/worker-webhooks.log
+stopwaitsecs=30
+EOF
+
+# Buat folder log jika belum ada
+mkdir -p /home/wa-yodi/logs
+chown -R wa-yodi:wa-yodi /home/wa-yodi/logs
+
+# Muat dan jalankan worker
+supervisorctl reread
+supervisorctl update
+supervisorctl status
+```
+
+Keluar dari root:
+```bash
 exit
 ```
 
 ---
 
-## Tahap 4: Aktifkan Queue Worker (Supervisor) & Cronjob CloudPanel
-
-Agar antrean pesan anti-ban (`wa-outbound`) dan pengiriman *webhook* (`webhooks`) berjalan otomatis 24 jam di latar belakang:
-
-1. **Pasang Supervisor (sebagai `root`):**
-   ```bash
-   sudo apt update && sudo apt install -y supervisor
-   sudo cp /home/wagateway/htdocs/wa.domainanda.com/deploy/supervisor/wagateway-worker.conf /etc/supervisor/conf.d/wagateway-worker.conf
-   sudo nano /etc/supervisor/conf.d/wagateway-worker.conf
-   ```
-   Ganti `<CLOUDPANEL_SITE_USER>` menjadi `wagateway` dan `<DOMAIN_FOLDER>` menjadi `wa.domainanda.com/apps/web`, lalu aktifkan:
-   ```bash
-   sudo supervisorctl reread
-   sudo supervisorctl update
-   sudo supervisorctl status
-   ```
-
-2. **Tambahkan Penjadwalan (Cron Job) di CloudPanel:**
-   - Buka site Anda di CloudPanel → tab **Cron Jobs** → **Add Cron Job**:
-     - **Template:** Every Minute (`* * * * *`)
-     - **Command:**
-       ```bash
-       /usr/bin/php8.3 /home/wagateway/htdocs/wa.domainanda.com/apps/web/artisan schedule:run >> /dev/null 2>&1
-       ```
-   *(Cron ini otomatis mengecek kesehatan RAM Go Engine tiap menit dan menghapus file lampiran media >7 hari setiap pukul 02:30 pagi agar SSD 100 GB Anda tetap lega).*
+### B. Cronjob Pemeliharaan (Di CloudPanel):
+1. Buka site `wa.yodi.my.id` di CloudPanel &rarr; tab **Cron Jobs** &rarr; klik **Add Cron Job**.
+2. Atur:
+   - **Template:** Every Minute (`* * * * *`)
+   - **Command:**
+     ```bash
+     /usr/bin/php8.3 /home/wa-yodi/htdocs/wa.yodi.my.id/apps/web/artisan schedule:run >> /dev/null 2>&1
+     ```
+3. Klik **Save**.
 
 ---
 
-## Tahap 5: Login Dashboard & Tautkan Nomor WhatsApp
+## Tahap 6: Akses Dashboard & Tautkan Nomor WhatsApp
 
-1. **Dashboard Operasional Pengguna:** buka `https://wa.domainanda.com/app`
-   - Login memakai `WA_OWNER_EMAIL` & `WA_OWNER_PASSWORD`.
-   - Masuk ke menu **Perangkat WhatsApp** → **Tambah Perangkat**.
-   - Klik tombol **Scan QR** (atau **Pairing Code** 8 digit) → tautkan dari menu *Perangkat Tertaut* di WhatsApp ponsel Anda.
-   - Salin **API Token** (`wag_...`) dari perangkat tersebut.
-2. **Panel Super Admin (Monitoring Server & Paket SaaS):** buka `https://wa.domainanda.com/admin`
-   - Anda dapat memantau pemakaian RAM mesin Go (`wa-engine`), jumlah sesi aktif, daftar workspace pelanggan, dan daftar paket harga (`Plans`) untuk persiapan SaaS Fase 2.
-
----
-
-## Tahap 6: Cara Integrasi API v1 ke Sistem / Website Lain Anda (Migrasi dari Fonnte)
-
-### A. Mengirim Pesan Teks dari Aplikasi Laravel / PHP Lain
-```php
-use Illuminate\Support\Facades\Http;
-
-$response = Http::withToken('wag_TOKEN_DEVICE_ANDA')
-    ->post('https://wa.domainanda.com/api/v1/messages', [
-        'to' => '081234567890',
-        'type' => 'text',
-        'text' => 'Halo Budi, pembayaran pesanan #INV-1025 telah kami terima.',
-        'options' => [
-            'typing' => true,      // simulasi sedang mengetik 2 detik
-            'delay_seconds' => 0,  // jeda tambahan opsional
-        ],
-        'metadata' => [
-            'invoice_id' => 'INV-1025', // otomatis dikirim balik saat webhook delivered/read!
-        ],
-    ]);
-
-$result = $response->json();
-// $result['data']['id'] -> ULID pesan untuk pelacakan status
-```
-
-### B. Mengirim Dokumen PDF / Gambar via URL
-```php
-Http::withToken('wag_TOKEN_DEVICE_ANDA')
-    ->post('https://wa.domainanda.com/api/v1/messages', [
-        'to' => '081234567890',
-        'type' => 'document', // bisa 'image', 'document', 'video', 'audio'
-        'media_url' => 'https://tokoanda.com/invoices/INV-1025.pdf',
-        'filename' => 'Invoice-INV-1025.pdf',
-        'text' => 'Terlampir invoice resmi pesanan Anda.',
-    ]);
-```
-
-### C. Menerima & Memverifikasi Webhook di Sistem Eksternal Anda
-Isi **Webhook URL** pada pengaturan perangkat di Dashboard `/app`, lalu pasang *endpoint* penerima seperti contoh PHP berikut:
-
-```php
-$rawBody = file_get_contents('php://input');
-$signature = $_SERVER['HTTP_X_WEBHOOK_SIGNATURE'] ?? '';
-$webhookSecret = 'whsec_SECRET_DARI_DASHBOARD_DEVICE';
-
-$expected = 'sha256=' . hash_hmac('sha256', $rawBody, $webhookSecret);
-if (! hash_equals($expected, $signature)) {
-    http_response_code(401);
-    exit('Invalid signature');
-}
-
-$payload = json_decode($rawBody, true);
-$event = $payload['event'] ?? '';
-
-if ($event === 'message.status') {
-    // Status berubah: sent -> delivered -> read -> atau failed
-    $messageId = $payload['message_id'];
-    $status = $payload['status'];
-    $invoiceId = $payload['metadata']['invoice_id'] ?? null;
-} elseif ($event === 'message.received') {
-    // Ada pesan balasan masuk dari pelanggan
-    $from = $payload['from']; // contoh: 6281234567890
-    $text = $payload['text'];
-}
-
-http_response_code(200);
-echo json_encode(['received' => true]);
-```
+1. Buka browser: **`https://wa.yodi.my.id/app`**
+2. Login menggunakan email & password yang Anda isi di `.env` (misal: `admin@yodi.my.id` / `PasswordKuatAnda123!`).
+3. Masuk ke menu **Perangkat WhatsApp** &rarr; klik **Tambah Perangkat WA**.
+4. Buka halaman perangkat &rarr; klik **Tautkan WA**:
+   - Pindai **QR Code** langsung dari WhatsApp ponsel Anda (*Perangkat Tertaut*).
+   - Atau masukkan nomor HP untuk mendapatkan **Pairing Code 8-Digit**.
+5. Salin **API Token** (`wag_...`) dan **Webhook Secret** dari tombol *API Token & Secret*.
 
 ---
 
-## Lampiran: Cara Menambah Server Worker Baru Saat SaaS Membesar (200+ Nomor)
+## Tahap 7: Contoh Kirim Pesan dari Aplikasi Eksternal Anda
 
-Ketika jumlah nomor aktif kelak melewati kapasitas VPS pertama:
-1. Sewa VPS kecil tambahan (misal 2 GB RAM Ubuntu 24.04) **tanpa perlu menginstal CloudPanel/MariaDB/PHP**.
-2. Cukup salin folder `apps/wa-engine` & `deploy/` ke VPS baru tersebut dan jalankan `install-wa-engine.sh` (atur `WA_LISTEN_ADDR` ke IP privat/WireGuard VPN antara VPS utama dan VPS worker).
-3. Buka `https://wa.domainanda.com/admin` → menu **WA Engine Nodes** → klik **Tambah Node**, masukkan URL dan `WA_INTERNAL_SECRET` worker baru tersebut.
-4. Selesai! Setiap perangkat baru pelanggan otomatis diarahkan ke node yang paling longgar tanpa mengubah satu baris kode pun.
+```bash
+curl -X POST "https://wa.yodi.my.id/api/v1/messages" \
+  -H "Authorization: Bearer wag_TOKEN_PERANGKAT_ANDA" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "to": "081234567890",
+    "type": "text",
+    "text": "Halo, ini pesan uji coba dari WA Gateway!",
+    "options": {
+      "typing": true
+    }
+  }'
+```
