@@ -27,3 +27,11 @@
 Thumbs.db
 .idea/
 .vscode/
+
+# Credentials & Private System Secrets (Never push to Git)
+*credentials*.md
+*kredensial*.md
+credentials/
+secrets/
+*.secret
+
