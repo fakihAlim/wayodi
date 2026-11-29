@@ -1,17 +1,25 @@
 <x-filament-panels::page>
     <form wire:submit="send" class="space-y-6">
         <x-filament::section>
-            <x-slot name="heading">Pengiriman Pesan WhatsApp 1-on-1</x-slot>
+            <x-slot name="heading">
+                <div class="flex items-center gap-2">
+                    <x-filament::icon icon="heroicon-o-paper-airplane" class="h-5 w-5 text-emerald-500" />
+                    <span class="text-base font-semibold">Pengiriman Pesan WhatsApp 1-on-1 (Manual)</span>
+                </div>
+            </x-slot>
             <x-slot name="description">
-                Pesan diproses melalui antrean anti-ban yang sama dengan REST API v1 dan statusnya dapat dipantau secara real-time.
+                Kirim pesan langsung ke satu nomor tujuan melalui antrean anti-ban dengan status pengiriman terpantau real-time.
             </x-slot>
 
-            <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;">
+                <!-- Perangkat Pengirim -->
                 <div>
-                    <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">Perangkat Pengirim</label>
+                    <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
+                        Perangkat Pengirim <span style="color: #ef4444;">*</span>
+                    </label>
                     <x-filament::input.wrapper>
-                        <x-filament::input.select wire:model="deviceId">
-                            <option value="">-- Pilih Perangkat --</option>
+                        <x-filament::input.select wire:model="deviceId" required>
+                            <option value="">-- Pilih Perangkat Pengirim --</option>
                             @foreach ($this->devices as $dev)
                                 <option value="{{ $dev->id }}">
                                     {{ $dev->name }} ({{ $dev->phone_number ?? 'belum tertaut' }} — {{ strtoupper($dev->status) }})
@@ -21,11 +29,14 @@
                     </x-filament::input.wrapper>
                 </div>
 
+                <!-- Tipe Pesan -->
                 <div>
-                    <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">Tipe Pesan</label>
+                    <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
+                        Tipe Pesan <span style="color: #ef4444;">*</span>
+                    </label>
                     <x-filament::input.wrapper>
                         <x-filament::input.select wire:model.live="messageType">
-                            <option value="text">Pesan Teks</option>
+                            <option value="text">Pesan Teks Saja</option>
                             <option value="image">Gambar (Image + Caption)</option>
                             <option value="document">Dokumen / PDF / File</option>
                             <option value="video">Video</option>
@@ -34,15 +45,24 @@
                     </x-filament::input.wrapper>
                 </div>
 
+                <!-- Nomor WhatsApp Tujuan -->
                 <div>
-                    <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">Nomor WhatsApp Tujuan</label>
+                    <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
+                        Nomor WhatsApp Tujuan <span style="color: #ef4444;">*</span>
+                    </label>
                     <x-filament::input.wrapper>
-                        <x-filament::input type="text" wire:model="recipient" placeholder="081234567890 atau 6281234567890" />
+                        <x-filament::input type="text" wire:model="recipient" placeholder="081234567890 atau 6281234567890" required />
                     </x-filament::input.wrapper>
+                    <p style="margin-top: 0.25rem; font-size: 0.75rem; color: #9ca3af;">
+                        Format 08... otomatis dinormalisasi ke 62...
+                    </p>
                 </div>
 
+                <!-- Atau Pilih dari Buku Kontak -->
                 <div>
-                    <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">Atau Pilih Cepat dari Buku Kontak</label>
+                    <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
+                        Atau Pilih Cepat dari Buku Kontak
+                    </label>
                     <x-filament::input.wrapper>
                         <x-filament::input.select wire:change="selectContactPhone($event.target.value)">
                             <option value="">-- Pilih Kontak Tersimpan --</option>
@@ -53,42 +73,53 @@
                     </x-filament::input.wrapper>
                 </div>
 
+                <!-- Media Upload / URL (Jika bukan teks) -->
                 @if ($messageType !== 'text')
                     <div>
-                        <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">Upload Berkas Media (Maks 16 MB)</label>
-                        <input type="file" wire:model="uploadedFile" class="block w-full text-sm text-gray-600 dark:text-gray-300" />
+                        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
+                            Upload Berkas Media (Maks 16 MB)
+                        </label>
+                        <input type="file" wire:model="uploadedFile"
+                            style="width: 100%; display: block; border-radius: 0.5rem; border: 1px dashed #4b5563; background-color: #111827; color: #9ca3af; padding: 0.5rem 0.75rem; font-size: 0.875rem;" />
                     </div>
 
                     <div>
-                        <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">Atau Gunakan URL Publik Media</label>
+                        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
+                            Atau Gunakan URL Publik Media
+                        </label>
                         <x-filament::input.wrapper>
                             <x-filament::input type="url" wire:model="mediaUrl" placeholder="https://domain.com/file.pdf" />
                         </x-filament::input.wrapper>
                     </div>
                 @endif
 
-                <div class="md:col-span-2">
-                    <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">
-                        {{ $messageType === 'text' ? 'Isi Pesan Teks' : 'Caption / Keterangan (Opsional)' }}
+                <!-- Kolom Isi Pesan (FULL WIDTH) -->
+                <div style="grid-column: 1 / -1;">
+                    <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
+                        {{ $messageType === 'text' ? 'Isi Pesan Teks' : 'Caption / Keterangan Media (Opsional)' }} <span style="color: #ef4444;">*</span>
                     </label>
                     <textarea
                         wire:model="textBody"
                         rows="5"
-                        class="w-full rounded-lg border border-gray-300 bg-white p-3 text-sm text-gray-900 shadow-sm dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                        required
                         placeholder="Ketik isi pesan WhatsApp di sini..."
+                        style="width: 100%; min-height: 140px; display: block; border-radius: 0.5rem; border: 1px solid #374151; background-color: #111827; color: #f3f4f6; padding: 0.875rem 1rem; font-size: 0.875rem; line-height: 1.6; outline: none; transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;"
+                        onfocus="this.style.borderColor='#10b981'; this.style.boxShadow='0 0 0 2px rgba(16, 185, 129, 0.25)';"
+                        onblur="this.style.borderColor='#374151'; this.style.boxShadow='none';"
                     ></textarea>
                 </div>
 
-                <div class="md:col-span-2 flex items-center gap-2">
-                    <input id="simTyping" type="checkbox" wire:model="simulateTyping" class="rounded border-gray-300 text-emerald-600" />
-                    <label for="simTyping" class="text-sm text-gray-700 dark:text-gray-300">
-                        Simulasikan status "Sedang mengetik..." sebelum pesan terkirim
+                <!-- Checkbox Simulasi Mengetik -->
+                <div style="grid-column: 1 / -1;">
+                    <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: 0.875rem; color: #e5e7eb;">
+                        <input id="simTyping" type="checkbox" wire:model="simulateTyping" class="rounded text-emerald-500 focus:ring-emerald-500" style="border-radius: 4px; width: 1.125rem; height: 1.125rem;" />
+                        <span>Simulasikan status <b>"Sedang mengetik..." (typing status)</b> sebelum pesan terkirim.</span>
                     </label>
                 </div>
             </div>
 
-            <div class="mt-6 flex justify-end">
-                <x-filament::button type="submit" color="primary" icon="heroicon-o-paper-airplane">
+            <div style="margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid #1f2937; display: flex; justify-content: flex-end; align-items: center;">
+                <x-filament::button type="submit" size="lg" color="success" icon="heroicon-o-paper-airplane">
                     Kirim ke Antrean WhatsApp
                 </x-filament::button>
             </div>
