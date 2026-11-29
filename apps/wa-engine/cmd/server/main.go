@@ -1,0 +1,61 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/wagateway/wa-engine/internal/api"
+	"github.com/wagateway/wa-engine/internal/config"
+	"github.com/wagateway/wa-engine/internal/session"
+	"github.com/wagateway/wa-engine/internal/webhook"
+)
+
+func main() {
+	cfg := config.Load()
+	log.Printf("[wa-engine] starting node=%s listen=%s sessions_dir=%s", cfg.NodeID, cfg.ListenAddr, cfg.SessionsDir)
+
+	notifier := webhook.NewNotifier(cfg.LaravelCallbackURL, cfg.NodeID, cfg.InternalSecret)
+	manager, err := session.NewManager(cfg.SessionsDir, cfg.LogLevel, cfg.MaxMediaBytes, notifier)
+	if err != nil {
+		log.Fatalf("[wa-engine] failed to initialize session manager: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	go manager.AutoReconnectExisting(ctx)
+
+	apiServer := api.NewServer(cfg, manager)
+	httpServer := &http.Server{
+		Addr:              cfg.ListenAddr,
+		Handler:           apiServer.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+
+	go func() {
+		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("[wa-engine] http server error: %v", err)
+		}
+	}()
+
+	stopChan := make(chan os.Signal, 1)
+	signal.Notify(stopChan, os.Interrupt, syscall.SIGTERM)
+	<-stopChan
+
+	log.Printf("[wa-engine] shutting down gracefully...")
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer shutdownCancel()
+
+	_ = httpServer.Shutdown(shutdownCtx)
+	manager.Shutdown()
+	log.Printf("[wa-engine] stopped cleanly.")
+}

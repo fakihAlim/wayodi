@@ -1,0 +1,177 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Exceptions\QuotaExceededException;
+use App\Http\Controllers\Controller;
+use App\Models\Device;
+use App\Models\Message;
+use App\Services\MessageDispatcher;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use InvalidArgumentException;
+
+class MessageApiController extends Controller
+{
+    public function index(Request $request): JsonResponse
+    {
+        /** @var Device $device */
+        $device = $request->attributes->get('device');
+
+        $query = Message::query()
+            ->where('device_id', $device->id)
+            ->latest('created_at');
+
+        if ($request->filled('status')) {
+            $query->where('status', (string) $request->query('status'));
+        }
+        if ($request->filled('direction')) {
+            $query->where('direction', (string) $request->query('direction'));
+        }
+        if ($request->filled('to')) {
+            $query->where('phone_number', (string) $request->query('to'));
+        }
+
+        $perPage = min(100, max(1, (int) $request->query('per_page', 25)));
+        $paginator = $query->paginate($perPage);
+
+        return response()->json([
+            'success' => true,
+            'data' => collect($paginator->items())->map(fn (Message $m) => $this->transformMessage($m))->values(),
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'last_page' => $paginator->lastPage(),
+            ],
+        ]);
+    }
+
+    public function show(Request $request, string $id): JsonResponse
+    {
+        /** @var Device $device */
+        $device = $request->attributes->get('device');
+
+        $message = Message::query()
+            ->where('device_id', $device->id)
+            ->where('id', $id)
+            ->first();
+
+        if (! $message) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'MESSAGE_NOT_FOUND',
+                    'message' => 'Pesan tidak ditemukan pada perangkat ini.',
+                ],
+            ], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $this->transformMessage($message),
+        ]);
+    }
+
+    public function store(Request $request, MessageDispatcher $dispatcher): JsonResponse
+    {
+        /** @var Device $device */
+        $device = $request->attributes->get('device');
+
+        $maxUploadKb = (int) config('wagateway.max_upload_kb', 16384);
+
+        $validated = $request->validate([
+            'to' => ['required', 'string', 'max:40'],
+            'type' => ['nullable', 'string', Rule::in(['text', 'image', 'document', 'video', 'audio'])],
+            'text' => ['nullable', 'string', 'max:10000'],
+            'media_url' => ['nullable', 'url', 'max:500'],
+            'file' => ['nullable', 'file', "max:{$maxUploadKb}"],
+            'filename' => ['nullable', 'string', 'max:255'],
+            'options' => ['nullable', 'array'],
+            'options.typing' => ['nullable', 'boolean'],
+            'options.delay_seconds' => ['nullable', 'integer', 'min:0', 'max:3600'],
+            'metadata' => ['nullable', 'array'],
+        ]);
+
+        $effectiveType = $validated['type'] ?? (($request->hasFile('file') || ! empty($validated['media_url'])) ? 'document' : 'text');
+        if ($effectiveType === 'text' && empty(trim((string) ($validated['text'] ?? '')))) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'VALIDATION_ERROR',
+                    'message' => 'Field text wajib diisi untuk pengiriman bertipe text.',
+                ],
+            ], 422);
+        }
+
+        if ($effectiveType !== 'text' && ! $request->hasFile('file') && empty($validated['media_url'])) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'VALIDATION_ERROR',
+                    'message' => 'Field media_url atau file wajib disertakan untuk pengiriman media/dokumen.',
+                ],
+            ], 422);
+        }
+
+        try {
+            $message = $dispatcher->queueOutbound($device, [
+                'to' => $validated['to'],
+                'type' => $effectiveType,
+                'text' => $validated['text'] ?? null,
+                'media_url' => $validated['media_url'] ?? null,
+                'file' => $request->file('file'),
+                'filename' => $validated['filename'] ?? null,
+                'source' => 'api',
+                'options' => $validated['options'] ?? [],
+                'metadata' => $validated['metadata'] ?? null,
+            ]);
+        } catch (InvalidArgumentException $e) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'INVALID_RECIPIENT',
+                    'message' => $e->getMessage(),
+                ],
+            ], 422);
+        } catch (QuotaExceededException $e) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'QUOTA_EXCEEDED',
+                    'message' => $e->getMessage(),
+                ],
+            ], 429);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $this->transformMessage($message),
+        ], 202);
+    }
+
+    protected function transformMessage(Message $message): array
+    {
+        return [
+            'id' => $message->id,
+            'device_id' => $message->device_id,
+            'direction' => $message->direction,
+            'to' => $message->direction === 'outbound' ? $message->phone_number : null,
+            'from' => $message->direction === 'inbound' ? $message->phone_number : null,
+            'type' => $message->type,
+            'text' => $message->body,
+            'status' => $message->status,
+            'wa_message_id' => $message->wa_message_id,
+            'error_message' => $message->error_message,
+            'metadata' => $message->metadata,
+            'timestamps' => [
+                'queued_at' => $message->queued_at?->toIso8601String(),
+                'sent_at' => $message->sent_at?->toIso8601String(),
+                'delivered_at' => $message->delivered_at?->toIso8601String(),
+                'read_at' => $message->read_at?->toIso8601String(),
+                'failed_at' => $message->failed_at?->toIso8601String(),
+            ],
+        ];
+    }
+}

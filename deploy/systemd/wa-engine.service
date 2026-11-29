@@ -1,0 +1,28 @@
+[Unit]
+Description=WhatsApp Multi-Device Engine (whatsmeow)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=waengine
+Group=waengine
+WorkingDirectory=/opt/wa-engine
+EnvironmentFile=/opt/wa-engine/.env
+ExecStart=/opt/wa-engine/wa-engine
+Restart=always
+RestartSec=5
+
+# Guardrail memori agar website lain di CloudPanel 8GB RAM tetap aman
+MemoryMax=1536M
+LimitNOFILE=65535
+
+# Hardening keamanan sistem
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/wa-engine
+
+[Install]
+WantedBy=multi-user.target

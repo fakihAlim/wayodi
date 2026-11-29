@@ -1,0 +1,208 @@
+package api
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"net/http"
+	"runtime"
+	"time"
+
+	"github.com/wagateway/wa-engine/internal/config"
+	"github.com/wagateway/wa-engine/internal/session"
+)
+
+type Server struct {
+	cfg       config.Config
+	manager   *session.Manager
+	startedAt time.Time
+}
+
+func NewServer(cfg config.Config, manager *session.Manager) *Server {
+	return &Server{
+		cfg:       cfg,
+		manager:   manager,
+		startedAt: time.Now(),
+	}
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /health", s.handleHealth)
+	mux.HandleFunc("GET /sessions", s.handleListSessions)
+	mux.HandleFunc("GET /sessions/{id}", s.handleGetSession)
+	mux.HandleFunc("POST /sessions/{id}/connect", s.handleConnectSession)
+	mux.HandleFunc("POST /sessions/{id}/disconnect", s.handleDisconnectSession)
+	mux.HandleFunc("POST /sessions/{id}/messages/send", s.handleSendMessage)
+	mux.HandleFunc("POST /sessions/{id}/numbers/check", s.handleCheckNumbers)
+
+	return s.requireSecret(mux)
+}
+
+func (s *Server) requireSecret(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		provided := r.Header.Get("X-Node-Secret")
+		if subtle.ConstantTimeCompare([]byte(provided), []byte(s.cfg.InternalSecret)) != 1 {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{
+				"success": false,
+				"error":   "unauthorized node secret",
+			})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success":          true,
+		"node_id":          s.cfg.NodeID,
+		"uptime_seconds":   int(time.Since(s.startedAt).Seconds()),
+		"active_sessions":  s.manager.ActiveCount(),
+		"memory_alloc_mb":  float64(mem.Alloc) / (1024 * 1024),
+		"memory_sys_mb":    float64(mem.Sys) / (1024 * 1024),
+		"goroutines_count": runtime.NumGoroutine(),
+	})
+}
+
+func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    s.manager.ListSnapshots(),
+	})
+}
+
+func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	snap, err := s.manager.GetSnapshot(r.Context(), id)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"success": false,
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    snap,
+	})
+}
+
+func (s *Server) handleConnectSession(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	var payload struct {
+		Mode  string `json:"mode"`
+		Phone string `json:"phone"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+	}
+	if payload.Mode == "" {
+		payload.Mode = "qr"
+	}
+
+	snap, err := s.manager.Connect(r.Context(), id, payload.Mode, payload.Phone)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"success": false,
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    snap,
+	})
+}
+
+func (s *Server) handleDisconnectSession(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	var payload struct {
+		Logout bool `json:"logout"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+	}
+
+	if err := s.manager.Disconnect(r.Context(), id, payload.Logout); err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"success": false,
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+	})
+}
+
+func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxMediaBytes+(2*1024*1024))
+	var req session.SendMessageRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"success": false,
+			"error":   "invalid json body: " + err.Error(),
+		})
+		return
+	}
+
+	res, err := s.manager.SendMessage(r.Context(), id, req)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"success": false,
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    res,
+	})
+}
+
+func (s *Server) handleCheckNumbers(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	var payload struct {
+		Numbers []string `json:"numbers"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"success": false,
+			"error":   "invalid json body",
+		})
+		return
+	}
+
+	results, err := s.manager.CheckNumbers(r.Context(), id, payload.Numbers)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"success": false,
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    results,
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}

@@ -1,0 +1,185 @@
+<?php
+
+namespace App\Filament\App\Resources;
+
+use App\Filament\App\Resources\MessageResource\Pages;
+use App\Jobs\SendWhatsAppMessageJob;
+use App\Models\Message;
+use BackedEnum;
+use Filament\Actions\Action;
+use Filament\Actions\ViewAction;
+use Filament\Facades\Filament;
+use Filament\Infolists\Components\TextEntry;
+use Filament\Notifications\Notification;
+use Filament\Resources\Resource;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Table;
+use UnitEnum;
+
+class MessageResource extends Resource
+{
+    protected static ?string $model = Message::class;
+
+    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-chat-bubble-left-right';
+
+    protected static ?string $navigationLabel = 'Status Pengiriman';
+
+    protected static ?string $modelLabel = 'Pesan';
+
+    protected static ?string $pluralModelLabel = 'Status & Riwayat Pengiriman';
+
+    protected static string | UnitEnum | null $navigationGroup = 'Operasional WA';
+
+    protected static ?int $navigationSort = 2;
+
+    public static function infolist(Schema $schema): Schema
+    {
+        return $schema->components([
+            Section::make('Detail & Jejak Waktu Pengiriman')
+                ->schema([
+                    Grid::make(3)->schema([
+                        TextEntry::make('id')->label('Message ID')->copyable(),
+                        TextEntry::make('device.name')->label('Perangkat'),
+                        TextEntry::make('status')->label('Status Terkini')->badge(),
+                        TextEntry::make('direction')->label('Arah'),
+                        TextEntry::make('phone_number')->label('Nomor Tujuan / Pengirim')->copyable(),
+                        TextEntry::make('type')->label('Tipe Pesan'),
+                        TextEntry::make('queued_at')->label('Masuk Antrean')->dateTime('d M Y H:i:s')->placeholder('—'),
+                        TextEntry::make('sent_at')->label('Terkirim (Sent ✓)')->dateTime('d M Y H:i:s')->placeholder('—'),
+                        TextEntry::make('delivered_at')->label('Diterima HP (Delivered ✓✓)')->dateTime('d M Y H:i:s')->placeholder('—'),
+                        TextEntry::make('read_at')->label('Dibaca (Read ✓✓ Biru)')->dateTime('d M Y H:i:s')->placeholder('—'),
+                        TextEntry::make('wa_message_id')->label('WhatsApp Server ID')->placeholder('—')->copyable(),
+                        TextEntry::make('source')->label('Sumber'),
+                    ]),
+
+                    TextEntry::make('body')
+                        ->label('Isi Pesan / Caption')
+                        ->placeholder('—')
+                        ->columnSpanFull(),
+
+                    TextEntry::make('error_message')
+                        ->label('Keterangan Error')
+                        ->placeholder('Tidak ada error')
+                        ->color('danger')
+                        ->columnSpanFull(),
+                ]),
+        ]);
+    }
+
+    public static function table(Table $table): Table
+    {
+        return $table
+            ->poll('4s')
+            ->defaultSort('created_at', 'desc')
+            ->columns([
+                TextColumn::make('created_at')
+                    ->label('Waktu')
+                    ->dateTime('d M H:i:s')
+                    ->sortable(),
+
+                TextColumn::make('direction')
+                    ->label('Arah')
+                    ->badge()
+                    ->color(fn (string $state): string => $state === 'outbound' ? 'primary' : 'info')
+                    ->formatStateUsing(fn (string $state): string => $state === 'outbound' ? 'Keluar' : 'Masuk'),
+
+                TextColumn::make('device.name')
+                    ->label('Perangkat')
+                    ->toggleable(),
+
+                TextColumn::make('phone_number')
+                    ->label('Nomor')
+                    ->searchable()
+                    ->copyable()
+                    ->description(fn (Message $record): ?string => $record->contact?->name ?? $record->sender_name),
+
+                TextColumn::make('type')
+                    ->label('Tipe')
+                    ->badge()
+                    ->color('gray'),
+
+                TextColumn::make('body')
+                    ->label('Isi Pesan')
+                    ->limit(48)
+                    ->searchable(),
+
+                TextColumn::make('status')
+                    ->label('Status Pengiriman')
+                    ->badge()
+                    ->color(fn (string $state): string => match ($state) {
+                        'queued', 'processing' => 'warning',
+                        'sent' => 'primary',
+                        'delivered' => 'info',
+                        'read', 'received' => 'success',
+                        'failed' => 'danger',
+                        default => 'gray',
+                    })
+                    ->formatStateUsing(fn (string $state): string => match ($state) {
+                        'queued' => 'Queued (Antre)',
+                        'processing' => 'Sending...',
+                        'sent' => 'Sent ✓',
+                        'delivered' => 'Delivered ✓✓',
+                        'read' => 'Read ✓✓',
+                        'received' => 'Received (Masuk)',
+                        'failed' => 'Failed ✕',
+                        default => $state,
+                    }),
+            ])
+            ->filters([
+                SelectFilter::make('device_id')
+                    ->label('Perangkat')
+                    ->relationship(
+                        name: 'device',
+                        titleAttribute: 'name',
+                        modifyQueryUsing: fn ($query) => $query->where('tenant_id', Filament::getTenant()?->getKey()),
+                    ),
+
+                SelectFilter::make('direction')
+                    ->label('Arah Pesan')
+                    ->options([
+                        'outbound' => 'Keluar (Outbound)',
+                        'inbound' => 'Masuk (Inbound)',
+                    ]),
+            ])
+            ->recordActions([
+                ViewAction::make()->label('Detail'),
+
+                Action::make('retryMessage')
+                    ->label('Kirim Ulang')
+                    ->icon('heroicon-o-arrow-path')
+                    ->color('warning')
+                    ->visible(fn (Message $record): bool => $record->direction === 'outbound' && $record->status === 'failed')
+                    ->action(function (Message $record): void {
+                        $record->update([
+                            'status' => 'queued',
+                            'error_message' => null,
+                            'failed_at' => null,
+                            'queued_at' => now(),
+                        ]);
+
+                        SendWhatsAppMessageJob::dispatch($record->id)->onQueue('wa-outbound');
+
+                        Notification::make()
+                            ->title('Pesan dimasukkan kembali ke antrean kirim')
+                            ->success()
+                            ->send();
+                    }),
+            ]);
+    }
+
+    public static function canCreate(): bool
+    {
+        return false;
+    }
+
+    public static function getPages(): array
+    {
+        return [
+            'index' => Pages\ListMessages::route('/'),
+        ];
+    }
+}

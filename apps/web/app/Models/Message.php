@@ -1,0 +1,89 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Concerns\HasUlids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class Message extends Model
+{
+    use HasUlids;
+
+    public const STATUS_RANKS = [
+        'queued' => 1,
+        'processing' => 2,
+        'sent' => 3,
+        'delivered' => 4,
+        'read' => 5,
+        'failed' => 99,
+        'received' => 10,
+    ];
+
+    protected $fillable = [
+        'tenant_id',
+        'device_id',
+        'contact_id',
+        'direction',
+        'phone_number',
+        'sender_name',
+        'type',
+        'body',
+        'media_disk',
+        'media_path',
+        'media_url',
+        'media_filename',
+        'media_mime',
+        'wa_message_id',
+        'status',
+        'error_message',
+        'source',
+        'metadata',
+        'quota_reserved',
+        'queued_at',
+        'sent_at',
+        'delivered_at',
+        'read_at',
+        'failed_at',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'metadata' => 'array',
+            'quota_reserved' => 'boolean',
+            'queued_at' => 'datetime',
+            'sent_at' => 'datetime',
+            'delivered_at' => 'datetime',
+            'read_at' => 'datetime',
+            'failed_at' => 'datetime',
+        ];
+    }
+
+    public function canTransitionTo(string $newStatus): bool
+    {
+        $currentRank = self::STATUS_RANKS[$this->status] ?? 0;
+        $nextRank = self::STATUS_RANKS[$newStatus] ?? 0;
+
+        if ($this->status === 'failed' || $this->status === 'read') {
+            return false;
+        }
+
+        return $nextRank >= $currentRank;
+    }
+
+    public function tenant(): BelongsTo
+    {
+        return $this->belongsTo(Tenant::class);
+    }
+
+    public function device(): BelongsTo
+    {
+        return $this->belongsTo(Device::class);
+    }
+
+    public function contact(): BelongsTo
+    {
+        return $this->belongsTo(Contact::class);
+    }
+}

@@ -1,0 +1,29 @@
+# Dependencies & Build Artifacts
+/apps/web/vendor/
+/apps/web/node_modules/
+/apps/web/public/hot
+/apps/web/public/storage
+/apps/web/storage/*.key
+/apps/web/storage/app/private/*
+!/apps/web/storage/app/private/.gitignore
+/apps/web/storage/framework/cache/*
+/apps/web/storage/framework/sessions/*
+/apps/web/storage/framework/testing/*
+/apps/web/storage/framework/views/*
+/apps/web/storage/logs/*.log
+/apps/web/.env
+/apps/web/.phpunit.result.cache
+/apps/web/database/*.sqlite
+/apps/web/database/*.sqlite-journal
+
+# Go WhatsApp Engine Binaries & Local Session Keys
+/apps/wa-engine/wa-engine
+/apps/wa-engine/wa-engine.exe
+/apps/wa-engine/.env
+/apps/wa-engine/storage/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
