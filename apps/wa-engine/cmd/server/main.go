@@ -14,7 +14,15 @@ import (
 	"github.com/wagateway/wa-engine/internal/config"
 	"github.com/wagateway/wa-engine/internal/session"
 	"github.com/wagateway/wa-engine/internal/webhook"
+	"go.mau.fi/whatsmeow/proto/waCompanionReg"
+	"go.mau.fi/whatsmeow/store"
 )
+
+func init() {
+	// Masquerade WhatsApp companion as Google Chrome on macOS (clean stealth identity, identical to Baileys / WA Web)
+	store.DeviceProps.PlatformType = waCompanionReg.DeviceProps_CHROME.Enum()
+	store.SetOSInfo("macOS", [3]uint32{14, 5, 0})
+}
 
 func main() {
 	cfg := config.Load()
