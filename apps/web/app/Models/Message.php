@@ -24,6 +24,9 @@ class Message extends Model
         'tenant_id',
         'device_id',
         'contact_id',
+        'campaign_id',
+        'conversation_id',
+        'user_id',
         'direction',
         'phone_number',
         'sender_name',
@@ -85,5 +88,20 @@ class Message extends Model
     public function contact(): BelongsTo
     {
         return $this->belongsTo(Contact::class);
+    }
+
+    public function campaign(): BelongsTo
+    {
+        return $this->belongsTo(Campaign::class);
+    }
+
+    public function conversation(): BelongsTo
+    {
+        return $this->belongsTo(Conversation::class);
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
     }
 }

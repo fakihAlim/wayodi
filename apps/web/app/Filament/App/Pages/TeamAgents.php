@@ -1,0 +1,120 @@
+<?php
+
+namespace App\Filament\App\Pages;
+
+use App\Models\Tenant;
+use App\Models\User;
+use BackedEnum;
+use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
+use Filament\Pages\Page;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Hash;
+use UnitEnum;
+
+class TeamAgents extends Page
+{
+    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-user-group';
+
+    protected static ?string $navigationLabel = 'CS Agents';
+
+    protected static ?string $title = 'Manajemen CS Agent (Multi-Agent Inbox)';
+
+    protected static string | UnitEnum | null $navigationGroup = 'Tim & CS';
+
+    protected static ?int $navigationSort = 1;
+
+    protected string $view = 'filament.app.pages.team-agents';
+
+    public string $name = '';
+
+    public string $email = '';
+
+    public string $password = '';
+
+    public string $role = 'agent';
+
+    public function addAgent(): void
+    {
+        $tenant = $this->getTenant();
+        if (! $tenant) {
+            return;
+        }
+
+        $validated = $this->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'email' => ['required', 'email', 'max:255'],
+            'password' => ['nullable', 'string', 'min:8'],
+            'role' => ['required', 'in:agent,admin'],
+        ]);
+
+        $user = User::query()->where('email', $validated['email'])->first();
+
+        if (! $user) {
+            if (empty($validated['password'])) {
+                $this->addError('password', 'Password minimal 8 karakter wajib diisi untuk akun CS baru.');
+
+                return;
+            }
+
+            $user = User::query()->create([
+                'name' => $validated['name'],
+                'email' => $validated['email'],
+                'password' => Hash::make($validated['password']),
+                'is_super_admin' => false,
+                'is_active' => true,
+            ]);
+        }
+
+        $tenant->users()->syncWithoutDetaching([
+            $user->id => ['role' => $validated['role']],
+        ]);
+
+        $this->reset(['name', 'email', 'password']);
+        $this->role = 'agent';
+
+        Notification::make()
+            ->title('CS Agent berhasil ditambahkan')
+            ->body("{$user->email} sekarang memiliki akses ke Shared Inbox workspace ini.")
+            ->success()
+            ->send();
+    }
+
+    public function removeAgent(int $userId): void
+    {
+        $tenant = $this->getTenant();
+        if (! $tenant || $tenant->owner_id === $userId) {
+            Notification::make()
+                ->title('Tidak dapat menghapus pemilik workspace')
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        $tenant->users()->detach($userId);
+
+        Notification::make()
+            ->title('CS Agent dihapus dari workspace')
+            ->warning()
+            ->send();
+    }
+
+    public function getMembersProperty(): Collection
+    {
+        $tenant = $this->getTenant();
+        if (! $tenant) {
+            return collect();
+        }
+
+        return $tenant->users()->orderBy('users.name')->get();
+    }
+
+    protected function getTenant(): ?Tenant
+    {
+        /** @var Tenant|null $tenant */
+        $tenant = Filament::getTenant();
+
+        return $tenant;
+    }
+}

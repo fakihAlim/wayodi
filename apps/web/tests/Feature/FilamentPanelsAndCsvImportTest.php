@@ -36,6 +36,7 @@ class FilamentPanelsAndCsvImportTest extends TestCase
         $this->get("/app/{$tenant->slug}/webhook-deliveries")->assertOk();
         $this->get("/app/{$tenant->slug}/send-test-message")->assertOk();
         $this->get("/app/{$tenant->slug}/api-documentation")->assertOk();
+        $this->get("/app/{$tenant->slug}/integration-guide")->assertOk();
 
         // Uji seluruh halaman utama di Panel Super Admin (/admin)
         $this->get('/admin')->assertOk();

@@ -85,4 +85,14 @@ class Tenant extends Model
     {
         return $this->hasMany(Invoice::class);
     }
+
+    public function campaigns(): HasMany
+    {
+        return $this->hasMany(Campaign::class);
+    }
+
+    public function conversations(): HasMany
+    {
+        return $this->hasMany(Conversation::class);
+    }
 }

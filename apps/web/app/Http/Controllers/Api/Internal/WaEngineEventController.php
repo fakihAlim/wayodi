@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Internal;
 use App\Http\Controllers\Controller;
 use App\Jobs\DispatchWebhookJob;
 use App\Models\Contact;
+use App\Models\Conversation;
 use App\Models\Device;
 use App\Models\Message;
 use App\Models\WaNode;
@@ -12,6 +13,7 @@ use App\Services\PhoneNormalizer;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class WaEngineEventController extends Controller
 {
@@ -197,10 +199,38 @@ class WaEngineEventController extends Controller
             ? Carbon::createFromTimestamp((int) $data['received_at'])
             : now();
 
+        $previewText = (string) ($data['text'] ?? ($data['filename'] ? '[Media] ' . $data['filename'] : '[Media]'));
+
+        $conversation = Conversation::query()->firstOrCreate(
+            [
+                'tenant_id' => $device->tenant_id,
+                'device_id' => $device->id,
+                'phone_number' => $senderPhone,
+            ],
+            [
+                'contact_id' => $contact?->id,
+                'contact_name' => $data['push_name'] ?? $contact?->name,
+                'status' => 'open',
+                'unread_count' => 0,
+            ],
+        );
+
+        $conversation->forceFill([
+            'contact_id' => $conversation->contact_id ?? $contact?->id,
+            'contact_name' => $data['push_name'] ?? $contact?->name ?? $conversation->contact_name,
+            'status' => 'open',
+            'resolved_at' => null,
+            'unread_count' => $conversation->unread_count + 1,
+            'last_message_preview' => Str::limit($previewText, 240),
+            'last_message_direction' => 'inbound',
+            'last_message_at' => $receivedAt,
+        ])->save();
+
         $message = Message::query()->create([
             'tenant_id' => $device->tenant_id,
             'device_id' => $device->id,
             'contact_id' => $contact?->id,
+            'conversation_id' => $conversation->id,
             'direction' => 'inbound',
             'phone_number' => $senderPhone,
             'sender_name' => $data['push_name'] ?? $contact?->name,

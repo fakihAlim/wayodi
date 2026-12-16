@@ -25,6 +25,9 @@ class MessageDispatcher
      *   file?: UploadedFile|null,
      *   filename?: string|null,
      *   source?: string,
+     *   campaign_id?: string|null,
+     *   conversation_id?: string|null,
+     *   user_id?: int|null,
      *   options?: array<string, mixed>,
      *   metadata?: array<string, mixed>|null
      * } $input
@@ -71,6 +74,9 @@ class MessageDispatcher
                 'tenant_id' => $tenant->id,
                 'device_id' => $device->id,
                 'contact_id' => $contactId,
+                'campaign_id' => $input['campaign_id'] ?? null,
+                'conversation_id' => $input['conversation_id'] ?? null,
+                'user_id' => $input['user_id'] ?? null,
                 'direction' => 'outbound',
                 'phone_number' => $recipient,
                 'type' => $type,
