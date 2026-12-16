@@ -4,109 +4,41 @@
         $token = $this->sampleToken;
     @endphp
 
-    <style>
-        .wg-int-wrap {
-            --wg-surface: #ffffff;
-            --wg-surface-alt: #f8fafc;
-            --wg-border: #e2e8f0;
-            --wg-text: #0f172a;
-            --wg-muted: #64748b;
-            --wg-accent: #059669;
-            --wg-code-bg: #0f172a;
-            --wg-code-text: #e2e8f0;
-            display: flex;
-            flex-direction: column;
-            gap: 20px;
-            color: var(--wg-text);
-        }
-        html.dark .wg-int-wrap {
-            --wg-surface: #18181b;
-            --wg-surface-alt: #27272a;
-            --wg-border: rgba(255, 255, 255, 0.12);
-            --wg-text: #f4f4f5;
-            --wg-muted: #a1a1aa;
-            --wg-accent: #10b981;
-            --wg-code-bg: #09090b;
-            --wg-code-text: #e4e4e7;
-        }
-        .wg-int-card {
-            background: var(--wg-surface);
-            border: 1px solid var(--wg-border);
-            border-radius: 12px;
-            padding: 20px;
-        }
-        .wg-int-tabs {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            padding-bottom: 14px;
-            margin-bottom: 16px;
-            border-bottom: 1px solid var(--wg-border);
-        }
-        .wg-int-tab {
-            padding: 7px 14px;
-            border-radius: 8px;
-            font-size: 13px;
-            font-weight: 600;
-            border: none;
-            background: var(--wg-surface-alt);
-            color: var(--wg-muted);
-            cursor: pointer;
-        }
-        .wg-int-tab.active {
-            background: var(--wg-accent);
-            color: #ffffff;
-        }
-        .wg-int-pre {
-            background: var(--wg-code-bg);
-            color: var(--wg-code-text);
-            border-radius: 8px;
-            padding: 16px;
-            font-size: 12px;
-            line-height: 1.6;
-            overflow-x: auto;
-            margin: 0;
-        }
-    </style>
+    <div style="display: flex; flex-direction: column; gap: 1.25rem;">
+        <x-filament::section>
+            <x-slot name="heading">Endpoint &amp; Token Perangkat</x-slot>
+            <x-slot name="description">
+                Pilih perangkat agar seluruh contoh kode otomatis terisi URL &amp; Bearer Token Anda.
+            </x-slot>
 
-    <div class="wg-int-wrap">
-        <div class="wg-int-card">
-            <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;">
-                <div>
-                    <h3 style="font-size: 15px; font-weight: 700; margin: 0;">Endpoint &amp; Token Perangkat</h3>
-                    <p style="font-size: 13px; color: var(--wg-muted); margin: 4px 0 0;">
-                        Pilih perangkat agar seluruh contoh kode otomatis terisi URL &amp; Bearer Token Anda.
-                    </p>
+            @if ($this->devices->isNotEmpty())
+                <div style="max-width: 340px; margin-bottom: 1rem;">
+                    <x-filament::input.wrapper>
+                        <x-filament::input.select wire:model.live="selectedDeviceId">
+                            @foreach ($this->devices as $device)
+                                <option value="{{ $device->id }}">
+                                    {{ $device->name }} ({{ $device->phone_number ?: $device->status }})
+                                </option>
+                            @endforeach
+                        </x-filament::input.select>
+                    </x-filament::input.wrapper>
                 </div>
+            @endif
 
-                @if ($this->devices->isNotEmpty())
-                    <select
-                        wire:model.live="selectedDeviceId"
-                        style="min-width: 240px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--wg-border); background: var(--wg-surface); color: var(--wg-text); font-size: 13px;"
-                    >
-                        @foreach ($this->devices as $device)
-                            <option value="{{ $device->id }}">
-                                {{ $device->name }} ({{ $device->phone_number ?: $device->status }})
-                            </option>
-                        @endforeach
-                    </select>
-                @endif
-            </div>
-
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 16px;">
-                <div style="background: var(--wg-surface-alt); border: 1px solid var(--wg-border); border-radius: 8px; padding: 12px;">
-                    <div style="font-size: 11px; color: var(--wg-muted); font-weight: 600;">Endpoint Kirim Pesan (POST)</div>
-                    <code style="display: block; margin-top: 4px; font-size: 12px; word-break: break-all; color: var(--wg-accent); font-weight: 600;">{{ $apiEndpoint }}</code>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.75rem;">
+                <div style="background: rgba(128, 128, 128, 0.08); border: 1px solid rgba(128, 128, 128, 0.2); border-radius: 0.5rem; padding: 0.75rem;">
+                    <div style="font-size: 0.75rem; opacity: 0.75; font-weight: 600;">Endpoint Kirim Pesan (POST)</div>
+                    <code style="display: block; margin-top: 4px; font-size: 0.75rem; word-break: break-all; color: #059669; font-weight: 600;">{{ $apiEndpoint }}</code>
                 </div>
-                <div style="background: var(--wg-surface-alt); border: 1px solid var(--wg-border); border-radius: 8px; padding: 12px;">
-                    <div style="font-size: 11px; color: var(--wg-muted); font-weight: 600;">Header Authorization</div>
-                    <code style="display: block; margin-top: 4px; font-size: 12px; word-break: break-all; color: var(--wg-text); font-weight: 600;">Authorization: Bearer {{ $token }}</code>
+                <div style="background: rgba(128, 128, 128, 0.08); border: 1px solid rgba(128, 128, 128, 0.2); border-radius: 0.5rem; padding: 0.75rem;">
+                    <div style="font-size: 0.75rem; opacity: 0.75; font-weight: 600;">Header Authorization</div>
+                    <code style="display: block; margin-top: 4px; font-size: 0.75rem; word-break: break-all; font-weight: 600;">Authorization: Bearer {{ $token }}</code>
                 </div>
             </div>
-        </div>
+        </x-filament::section>
 
-        <div class="wg-int-card">
-            <div class="wg-int-tabs">
+        <x-filament::section>
+            <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; padding-bottom: 0.875rem; margin-bottom: 1rem; border-bottom: 1px solid rgba(128, 128, 128, 0.2);">
                 @foreach ([
                     'laravel' => 'Laravel (HTTP Client)',
                     'php' => 'PHP Native (cURL)',
@@ -116,7 +48,7 @@
                     <button
                         type="button"
                         wire:click="$set('activeTab', '{{ $tabKey }}')"
-                        class="wg-int-tab {{ $activeTab === $tabKey ? 'active' : '' }}"
+                        style="padding: 0.4375rem 0.875rem; border-radius: 0.5rem; font-size: 0.8125rem; font-weight: 600; border: 1px solid rgba(128, 128, 128, 0.22); cursor: pointer; {{ $activeTab === $tabKey ? 'background: #059669; color: #ffffff; border-color: #059669;' : 'background: rgba(128, 128, 128, 0.1); color: inherit;' }}"
                     >
                         {{ $tabLabel }}
                     </button>
@@ -124,11 +56,11 @@
             </div>
 
             @if ($activeTab === 'laravel')
-                <h4 style="font-size: 15px; font-weight: 700; margin: 0 0 8px;">Integrasi di Aplikasi Laravel</h4>
-                <p style="font-size: 13px; color: var(--wg-muted); margin: 0 0 12px;">
+                <h4 style="font-size: 0.9375rem; font-weight: 700; margin: 0 0 0.5rem;">Integrasi di Aplikasi Laravel</h4>
+                <p style="font-size: 0.8125rem; opacity: 0.8; margin: 0 0 0.75rem;">
                     Simpan token di file <code>.env</code> aplikasi Laravel Anda, lalu kirim pesan menggunakan <code>Http::withToken()</code>.
                 </p>
-                <pre class="wg-int-pre"><code># 1. Tambahkan ke .env aplikasi Laravel Anda
+                <pre style="background: #0f172a; color: #e2e8f0; border-radius: 0.5rem; padding: 1rem; font-size: 0.75rem; line-height: 1.6; overflow-x: auto; margin: 0;"><code># 1. Tambahkan ke .env aplikasi Laravel Anda
 WA_GATEWAY_URL="{{ $apiEndpoint }}"
 WA_GATEWAY_TOKEN="{{ $token }}"
 
@@ -164,8 +96,8 @@ class WaSender
 // 3. Pemanggilan:
 \App\Services\WaSender::send('081234567890', 'Halo, pesanan #INV-101 sudah kami terima!');</code></pre>
             @elseif ($activeTab === 'php')
-                <h4 style="font-size: 15px; font-weight: 700; margin: 0 0 8px;">Integrasi di PHP Native (cURL)</h4>
-                <pre class="wg-int-pre"><code>&lt;?php
+                <h4 style="font-size: 0.9375rem; font-weight: 700; margin: 0 0 0.5rem;">Integrasi di PHP Native (cURL)</h4>
+                <pre style="background: #0f172a; color: #e2e8f0; border-radius: 0.5rem; padding: 1rem; font-size: 0.75rem; line-height: 1.6; overflow-x: auto; margin: 0;"><code>&lt;?php
 
 function kirimWhatsApp(string $tujuan, string $pesan, ?string $mediaUrl = null): array
 {
@@ -202,8 +134,8 @@ function kirimWhatsApp(string $tujuan, string $pesan, ?string $mediaUrl = null):
     return $error ? ['success' => false, 'error' => $error] : (json_decode((string) $response, true) ?: []);
 }</code></pre>
             @elseif ($activeTab === 'wordpress')
-                <h4 style="font-size: 15px; font-weight: 700; margin: 0 0 8px;">Integrasi di WordPress / WooCommerce / Contact Form 7</h4>
-                <pre class="wg-int-pre"><code>&lt;?php
+                <h4 style="font-size: 0.9375rem; font-weight: 700; margin: 0 0 0.5rem;">Integrasi di WordPress / WooCommerce / Contact Form 7</h4>
+                <pre style="background: #0f172a; color: #e2e8f0; border-radius: 0.5rem; padding: 1rem; font-size: 0.75rem; line-height: 1.6; overflow-x: auto; margin: 0;"><code>&lt;?php
 function wayodi_send_whatsapp($phone, $message) {
     return wp_remote_post('{{ $apiEndpoint }}', [
         'timeout' => 15,
@@ -230,12 +162,12 @@ add_action('woocommerce_thankyou', function ($order_id) {
     }
 });</code></pre>
             @elseif ($activeTab === 'google_form')
-                <h4 style="font-size: 15px; font-weight: 700; margin: 0 0 8px;">Integrasi Otomatis dari Google Form (Apps Script)</h4>
-                <ol style="font-size: 13px; color: var(--wg-muted); padding-left: 18px; margin: 0 0 12px;">
+                <h4 style="font-size: 0.9375rem; font-weight: 700; margin: 0 0 0.5rem;">Integrasi Otomatis dari Google Form (Apps Script)</h4>
+                <ol style="font-size: 0.8125rem; opacity: 0.85; padding-left: 1.25rem; margin: 0 0 0.75rem;">
                     <li>Buka Google Sheets hasil respons &rarr; <strong>Ekstensi &rarr; Apps Script</strong>.</li>
                     <li>Tempelkan kode berikut, lalu tambahkan <strong>Trigger</strong> dengan event <strong>On form submit</strong>.</li>
                 </ol>
-                <pre class="wg-int-pre"><code>function onFormSubmit(e) {
+                <pre style="background: #0f172a; color: #e2e8f0; border-radius: 0.5rem; padding: 1rem; font-size: 0.75rem; line-height: 1.6; overflow-x: auto; margin: 0;"><code>function onFormSubmit(e) {
   var responses = e.namedValues;
   var nama  = (responses['Nama'] && responses['Nama'][0]) ? responses['Nama'][0] : 'Pelanggan';
   var nomor = (responses['Nomor WhatsApp'] && responses['Nomor WhatsApp'][0]) ? responses['Nomor WhatsApp'][0] : '';
@@ -258,6 +190,6 @@ add_action('woocommerce_thankyou', function ($order_id) {
   });
 }</code></pre>
             @endif
-        </div>
+        </x-filament::section>
     </div>
 </x-filament-panels::page>
