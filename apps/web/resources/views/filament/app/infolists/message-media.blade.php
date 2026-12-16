@@ -5,19 +5,19 @@
 @endphp
 
 @if ($previewUrl)
-    <div class="space-y-2">
+    <div style="display: flex; flex-direction: column; gap: 8px;">
         @if ($record->isImage())
-            <a href="{{ $previewUrl }}" target="_blank" rel="noopener noreferrer" class="inline-block">
+            <a href="{{ $previewUrl }}" target="_blank" rel="noopener noreferrer" style="display: inline-block;">
                 <img
                     src="{{ $previewUrl }}"
                     alt="{{ $record->media_filename ?: 'Gambar WhatsApp' }}"
-                    class="max-h-72 rounded-lg border border-gray-200 object-contain shadow-sm dark:border-white/10"
+                    style="max-height: 280px; max-width: 100%; border-radius: 8px; border: 1px solid rgba(128,128,128,0.25); object-fit: contain;"
                 />
             </a>
         @endif
 
-        <div class="flex items-center gap-3 text-xs">
-            <span class="text-gray-600 dark:text-gray-300">
+        <div style="display: flex; align-items: center; gap: 12px; font-size: 12px;">
+            <span>
                 {{ $record->media_filename ?: 'Lampiran Media' }}
                 @if ($record->media_mime)
                     ({{ $record->media_mime }})
@@ -27,12 +27,12 @@
                 href="{{ $previewUrl }}"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="font-semibold text-primary-600 hover:underline dark:text-primary-400"
+                style="font-weight: 600; color: #059669; text-decoration: underline;"
             >
                 Buka / Unduh Media
             </a>
         </div>
     </div>
 @else
-    <span class="text-sm text-gray-500 dark:text-gray-400">—</span>
+    <span style="font-size: 13px; opacity: 0.7;">—</span>
 @endif

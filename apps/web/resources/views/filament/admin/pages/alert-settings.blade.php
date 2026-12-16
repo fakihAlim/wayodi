@@ -1,103 +1,104 @@
 <x-filament-panels::page>
-    <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div class="lg:col-span-2 rounded-xl border border-gray-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-gray-900">
-            <h3 class="text-base font-semibold text-gray-900 dark:text-white">Konfigurasi Email Alert</h3>
-            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+    <style>
+        .wg-alert-grid {
+            --wg-surface: #ffffff;
+            --wg-border: #e2e8f0;
+            --wg-text: #0f172a;
+            --wg-muted: #64748b;
+            --wg-accent: #4f46e5;
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 20px;
+            align-items: start;
+            color: var(--wg-text);
+        }
+        html.dark .wg-alert-grid {
+            --wg-surface: #18181b;
+            --wg-border: rgba(255, 255, 255, 0.12);
+            --wg-text: #f4f4f5;
+            --wg-muted: #a1a1aa;
+            --wg-accent: #6366f1;
+        }
+        .wg-alert-card {
+            background: var(--wg-surface);
+            border: 1px solid var(--wg-border);
+            border-radius: 12px;
+            padding: 20px;
+        }
+        .wg-alert-input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 8px 12px;
+            border-radius: 8px;
+            border: 1px solid var(--wg-border);
+            background: var(--wg-surface);
+            color: var(--wg-text);
+            font-size: 13px;
+        }
+        @media (max-width: 900px) {
+            .wg-alert-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+
+    <div class="wg-alert-grid">
+        <div class="wg-alert-card">
+            <h3 style="font-size: 15px; font-weight: 700; margin: 0;">Konfigurasi Email Alert</h3>
+            <p style="font-size: 13px; color: var(--wg-muted); margin: 4px 0 16px;">
                 Sistem akan mengirim email otomatis saat WA Engine Node offline/pulih atau saat Queue Worker macet melebihi batas timeout.
             </p>
 
-            <form wire:submit="save" class="mt-5 space-y-4">
+            <form wire:submit="save" style="display: flex; flex-direction: column; gap: 14px;">
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">Email Penerima Alert</label>
-                    <input
-                        type="email"
-                        wire:model="alertEmail"
-                        required
-                        class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-primary-500 focus:ring-primary-500 dark:border-white/15 dark:bg-gray-800 dark:text-white"
-                        placeholder="yodi@uvers.ac.id"
-                    />
-                    @error('alertEmail')
-                        <p class="mt-1 text-xs text-danger-600">{{ $message }}</p>
-                    @enderror
+                    <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 5px;">Email Penerima Alert</label>
+                    <input type="email" wire:model="alertEmail" required class="wg-alert-input" placeholder="yodi@uvers.ac.id" />
+                    @error('alertEmail') <p style="color: #dc2626; font-size: 12px; margin-top: 4px;">{{ $message }}</p> @enderror
                 </div>
 
-                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;">
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">Cooldown Alert (Menit)</label>
-                        <input
-                            type="number"
-                            min="1"
-                            max="1440"
-                            wire:model="alertCooldownMinutes"
-                            class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm dark:border-white/15 dark:bg-gray-800 dark:text-white"
-                        />
-                        <p class="mt-1 text-xs text-gray-500">Jeda minimal antar email alert untuk insiden yang sama.</p>
+                        <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 5px;">Cooldown Alert (Menit)</label>
+                        <input type="number" min="1" max="1440" wire:model="alertCooldownMinutes" class="wg-alert-input" />
                     </div>
-
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">Timeout Heartbeat Worker (Menit)</label>
-                        <input
-                            type="number"
-                            min="1"
-                            max="120"
-                            wire:model="workerTimeoutMinutes"
-                            class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm dark:border-white/15 dark:bg-gray-800 dark:text-white"
-                        />
-                        <p class="mt-1 text-xs text-gray-500">Batas waktu maksimal worker tidak merespons sebelum alert dikirim.</p>
+                        <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 5px;">Timeout Heartbeat Worker (Menit)</label>
+                        <input type="number" min="1" max="120" wire:model="workerTimeoutMinutes" class="wg-alert-input" />
                     </div>
                 </div>
 
-                <div class="flex items-center gap-2 pt-1">
-                    <input
-                        id="alertEnabled"
-                        type="checkbox"
-                        wire:model="alertEnabled"
-                        class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                    />
-                    <label for="alertEnabled" class="text-sm font-medium text-gray-700 dark:text-gray-300">
-                        Aktifkan notifikasi email otomatis saat Node/Worker bermasalah
-                    </label>
-                </div>
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;">
+                    <input type="checkbox" wire:model="alertEnabled" />
+                    <span>Aktifkan notifikasi email otomatis saat Node/Worker bermasalah</span>
+                </label>
 
-                <div class="flex flex-wrap items-center gap-3 pt-3">
-                    <button
-                        type="submit"
-                        class="inline-flex items-center rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-primary-500"
-                    >
+                <div style="display: flex; flex-wrap: wrap; gap: 10px; padding-top: 6px;">
+                    <button type="submit" style="padding: 8px 16px; border-radius: 8px; border: none; background: var(--wg-accent); color: #ffffff; font-size: 13px; font-weight: 600; cursor: pointer;">
                         Simpan Pengaturan
                     </button>
-
-                    <button
-                        type="button"
-                        wire:click="sendTestEmail"
-                        class="inline-flex items-center rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 shadow-sm hover:bg-gray-50 dark:border-white/15 dark:bg-gray-800 dark:text-gray-200"
-                    >
+                    <button type="button" wire:click="sendTestEmail" style="padding: 8px 16px; border-radius: 8px; border: 1px solid var(--wg-border); background: var(--wg-surface); color: var(--wg-text); font-size: 13px; font-weight: 600; cursor: pointer;">
                         Kirim Test Email Alert
                     </button>
                 </div>
             </form>
         </div>
 
-        <div class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-gray-900">
-            <h3 class="text-base font-semibold text-gray-900 dark:text-white">Status Worker & Monitor</h3>
-            <dl class="mt-4 space-y-3 text-sm">
+        <div class="wg-alert-card">
+            <h3 style="font-size: 15px; font-weight: 700; margin: 0 0 14px;">Status Worker &amp; Monitor</h3>
+            <div style="display: flex; flex-direction: column; gap: 12px; font-size: 13px;">
                 <div>
-                    <dt class="text-gray-500 dark:text-gray-400">Email Aktif</dt>
-                    <dd class="font-medium text-gray-900 dark:text-white">{{ $alertEmail }}</dd>
+                    <div style="font-size: 12px; color: var(--wg-muted);">Email Aktif</div>
+                    <div style="font-weight: 600;">{{ $alertEmail }}</div>
                 </div>
                 <div>
-                    <dt class="text-gray-500 dark:text-gray-400">Status Alert</dt>
-                    <dd class="font-medium {{ $alertEnabled ? 'text-success-600' : 'text-gray-500' }}">
+                    <div style="font-size: 12px; color: var(--wg-muted);">Status Alert</div>
+                    <div style="font-weight: 600; color: {{ $alertEnabled ? '#059669' : 'var(--wg-muted)' }};">
                         {{ $alertEnabled ? 'Aktif' : 'Nonaktif' }}
-                    </dd>
+                    </div>
                 </div>
                 <div>
-                    <dt class="text-gray-500 dark:text-gray-400">Heartbeat Worker Terakhir</dt>
-                    <dd class="font-mono text-xs text-gray-900 dark:text-gray-200">
-                        {{ $lastWorkerHeartbeat ?? 'Belum tercatat' }}
-                    </dd>
+                    <div style="font-size: 12px; color: var(--wg-muted);">Heartbeat Worker Terakhir</div>
+                    <div style="font-family: monospace; font-size: 12px;">{{ $lastWorkerHeartbeat ?? 'Belum tercatat' }}</div>
                 </div>
-            </dl>
+            </div>
         </div>
     </div>
 </x-filament-panels::page>
