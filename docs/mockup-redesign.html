@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WA Gateway Yodi — UI Review</title>
+    <style>
+        :root {
+            --bg: #f8fafc;
+            --surface: #ffffff;
+            --surface-alt: #f1f5f9;
+            --border: #e2e8f0;
+            --text: #0f172a;
+            --text-muted: #64748b;
+            --accent: #059669;
+            --accent-soft: #ecfdf5;
+            --accent-text: #065f46;
+            --bubble-in: #f1f5f9;
+            --bubble-out: #059669;
+            --bubble-out-text: #ffffff;
+            --code-bg: #f1f5f9;
+            --code-text: #0f172a;
+        }
+
+        html.dark {
+            --bg: #09090b;
+            --surface: #111114;
+            --surface-alt: #18181b;
+            --border: rgba(255, 255, 255, 0.1);
+            --text: #f4f4f5;
+            --text-muted: #a1a1aa;
+            --accent: #10b981;
+            --accent-soft: rgba(16, 185, 129, 0.12);
+            --accent-text: #34d399;
+            --bubble-in: #1f1f23;
+            --bubble-out: #059669;
+            --bubble-out-text: #ffffff;
+            --code-bg: #18181b;
+            --code-text: #e4e4e7;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+            font-size: 14px;
+            line-height: 1.5;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .topbar {
+            height: 56px;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            padding: 0 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-shrink: 0;
+        }
+        .brand { font-weight: 700; font-size: 15px; color: var(--text); }
+        .workspace-pill {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-left: 12px;
+            padding-left: 12px;
+            border-left: 1px solid var(--border);
+        }
+        .topbar-actions { display: flex; align-items: center; gap: 10px; }
+
+        .shell { display: flex; flex: 1; min-height: 0; }
+
+        .sidebar {
+            width: 230px;
+            background: var(--surface);
+            border-right: 1px solid var(--border);
+            padding: 16px 12px;
+            flex-shrink: 0;
+        }
+        .nav-group { margin-bottom: 20px; }
+        .nav-label {
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+            padding: 0 10px 6px;
+        }
+        .nav-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 10px;
+            border-radius: 6px;
+            color: var(--text-muted);
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            margin-bottom: 2px;
+        }
+        .nav-item:hover { background: var(--surface-alt); color: var(--text); }
+        .nav-item.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+
+        .main { flex: 1; padding: 28px 32px; overflow-y: auto; }
+        .container { max-width: 1120px; margin: 0 auto; }
+
+        .page-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+        .page-title { font-size: 20px; font-weight: 700; color: var(--text); }
+        .page-sub { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+        }
+        .card-pad { padding: 20px; }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 14px;
+            border-radius: 7px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--text);
+        }
+        .btn:hover { background: var(--surface-alt); }
+        .btn-primary {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: #ffffff;
+        }
+        .btn-primary:hover { opacity: 0.92; background: var(--accent); }
+
+        .input, .select, .textarea {
+            width: 100%;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            color: var(--text);
+            border-radius: 7px;
+            padding: 8px 12px;
+            font-size: 13px;
+            font-family: inherit;
+        }
+        .input:focus, .select:focus, .textarea:focus { outline: none; border-color: var(--accent); }
+        .field-label { display: block; font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
+        .field-hint { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 99px;
+            font-size: 11px;
+            font-weight: 600;
+            background: var(--surface-alt);
+            color: var(--text-muted);
+        }
+        .badge-accent { background: var(--accent-soft); color: var(--accent-text); }
+
+        .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 16px; }
+        .tab {
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text-muted);
+            cursor: pointer;
+            background: transparent;
+            border: none;
+        }
+        .tab:hover { color: var(--text); background: var(--surface-alt); }
+        .tab.active { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+
+        .inbox-grid {
+            display: grid;
+            grid-template-columns: 320px 1fr;
+            height: 580px;
+            overflow: hidden;
+        }
+        .inbox-list {
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+        }
+        .inbox-list-head { padding: 12px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+        .inbox-items { flex: 1; overflow-y: auto; }
+        .conv-item {
+            padding: 12px 14px;
+            border-bottom: 1px solid var(--border);
+            cursor: pointer;
+        }
+        .conv-item:hover { background: var(--surface-alt); }
+        .conv-item.active { background: var(--accent-soft); }
+        .conv-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 3px; }
+        .conv-name { font-weight: 600; font-size: 13px; color: var(--text); }
+        .conv-time { font-size: 11px; color: var(--text-muted); }
+        .conv-preview { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .conv-meta { font-size: 11px; color: var(--text-muted); margin-top: 6px; display: flex; justify-content: space-between; }
+
+        .inbox-thread { display: flex; flex-direction: column; min-height: 0; }
+        .thread-head {
+            padding: 14px 18px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+        .thread-body { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+        .msg-row { display: flex; }
+        .msg-row.out { justify-content: flex-end; }
+        .bubble {
+            max-width: 68%;
+            padding: 10px 14px;
+            border-radius: 10px;
+            font-size: 13px;
+        }
+        .bubble.in { background: var(--bubble-in); color: var(--text); }
+        .bubble.out { background: var(--bubble-out); color: var(--bubble-out-text); }
+        .bubble-meta { font-size: 10px; opacity: 0.75; margin-top: 4px; text-align: right; }
+        .thread-reply {
+            padding: 12px 16px;
+            border-top: 1px solid var(--border);
+            display: flex;
+            gap: 10px;
+        }
+
+        .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+        .grid-1-2 { display: grid; grid-template-columns: 340px 1fr; gap: 20px; align-items: start; }
+
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th { text-align: left; font-size: 12px; font-weight: 600; color: var(--text-muted); padding: 10px 12px; border-bottom: 1px solid var(--border); }
+        td { padding: 12px; border-bottom: 1px solid var(--border); color: var(--text); }
+
+        pre {
+            background: var(--code-bg);
+            color: var(--code-text);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 16px;
+            font-size: 12px;
+            overflow-x: auto;
+            line-height: 1.6;
+        }
+
+        .hidden { display: none; }
+
+        @media (max-width: 860px) {
+            .sidebar { display: none; }
+            .inbox-grid, .grid-2, .grid-1-2 { grid-template-columns: 1fr; height: auto; }
+        }
+    </style>
+</head>
+<body>
+    <header class="topbar">
+        <div style="display: flex; align-items: center;">
+            <span class="brand">WA Gateway Yodi</span>
+            <span class="workspace-pill">Administrator Workspace</span>
+        </div>
+        <div class="topbar-actions">
+            <button type="button" class="btn" id="themeToggle" onclick="toggleTheme()">Mode Gelap</button>
+        </div>
+    </header>
+
+    <div class="shell">
+        <aside class="sidebar">
+            <div class="nav-group">
+                <div class="nav-label">Operasional WA</div>
+                <div class="nav-item active" data-view="inbox" onclick="switchView('inbox', this)">
+                    <span>Shared Inbox</span>
+                    <span class="badge badge-accent">3</span>
+                </div>
+                <div class="nav-item" data-view="broadcast" onclick="switchView('broadcast', this)">
+                    <span>Broadcast &amp; Campaign</span>
+                </div>
+                <div class="nav-item" style="opacity: 0.55; cursor: default;">Perangkat WhatsApp</div>
+                <div class="nav-item" style="opacity: 0.55; cursor: default;">Status Pengiriman</div>
+            </div>
+
+            <div class="nav-group">
+                <div class="nav-label">Tim &amp; CS</div>
+                <div class="nav-item" data-view="agents" onclick="switchView('agents', this)">
+                    <span>CS Agents</span>
+                </div>
+            </div>
+
+            <div class="nav-group">
+                <div class="nav-label">Integrasi &amp; API</div>
+                <div class="nav-item" data-view="integration" onclick="switchView('integration', this)">
+                    <span>Panduan Integrasi</span>
+                </div>
+                <div class="nav-item" style="opacity: 0.55; cursor: default;">Dokumentasi REST API</div>
+            </div>
+        </aside>
+
+        <main class="main">
+            <div class="container">
+
+                <!-- VIEW 1: SHARED INBOX -->
+                <section id="view-inbox" class="view-section">
+                    <div class="page-header">
+                        <div>
+                            <h1 class="page-title">Shared Inbox</h1>
+                            <p class="page-sub">Kelola percakapan pelanggan bersama tim CS dalam satu tempat.</p>
+                        </div>
+                        <button type="button" class="btn" onclick="switchView('agents', document.querySelector('[data-view=agents]'))">
+                            Kelola CS Agents
+                        </button>
+                    </div>
+
+                    <div class="card inbox-grid">
+                        <div class="inbox-list">
+                            <div class="inbox-list-head">
+                                <input type="text" class="input" placeholder="Cari nama atau nomor..." />
+                                <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+                                    <button type="button" class="tab active" style="padding: 4px 8px; font-size: 12px;">Semua</button>
+                                    <button type="button" class="tab" style="padding: 4px 8px; font-size: 12px;">Saya</button>
+                                    <button type="button" class="tab" style="padding: 4px 8px; font-size: 12px;">Belum ada CS</button>
+                                </div>
+                            </div>
+
+                            <div class="inbox-items">
+                                <div class="conv-item active">
+                                    <div class="conv-top">
+                                        <span class="conv-name">Pak Joko</span>
+                                        <span class="conv-time">15:02</span>
+                                    </div>
+                                    <div class="conv-preview">Saya ambil 2 pcs ya kak, tolong totalnya.</div>
+                                    <div class="conv-meta">
+                                        <span>CS: Rina</span>
+                                        <span class="badge badge-accent">2 baru</span>
+                                    </div>
+                                </div>
+
+                                <div class="conv-item">
+                                    <div class="conv-top">
+                                        <span class="conv-name">Siti Rahma</span>
+                                        <span class="conv-time">14:40</span>
+                                    </div>
+                                    <div class="conv-preview">Sudah saya transfer ya min, ini buktinya</div>
+                                    <div class="conv-meta">
+                                        <span>Belum ada CS</span>
+                                        <span>Open</span>
+                                    </div>
+                                </div>
+
+                                <div class="conv-item">
+                                    <div class="conv-top">
+                                        <span class="conv-name">Budi Santoso</span>
+                                        <span class="conv-time">Kemarin</span>
+                                    </div>
+                                    <div class="conv-preview">Anda: Resi sudah kami kirim ya Pak.</div>
+                                    <div class="conv-meta">
+                                        <span>CS: Administrator</span>
+                                        <span>Resolved</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="inbox-thread">
+                            <div class="thread-head">
+                                <div>
+                                    <div style="font-weight: 700; font-size: 14px;">Pak Joko</div>
+                                    <div style="font-size: 12px; color: var(--text-muted);">6285212345678 &bull; Perangkat: tester</div>
+                                </div>
+                                <div style="display: flex; gap: 8px;">
+                                    <select class="select" style="width: auto;">
+                                        <option>CS: Rina</option>
+                                        <option>CS: Dimas</option>
+                                        <option>Belum Ditugaskan</option>
+                                    </select>
+                                    <select class="select" style="width: auto;">
+                                        <option selected>Open</option>
+                                        <option>Pending</option>
+                                        <option>Resolved</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="thread-body">
+                                <div class="msg-row">
+                                    <div class="bubble in">
+                                        Halo kak, apakah stok produk A masih ready?
+                                        <div class="bubble-meta">15:01</div>
+                                    </div>
+                                </div>
+                                <div class="msg-row out">
+                                    <div class="bubble out">
+                                        <div style="font-size: 10px; font-weight: 600; opacity: 0.85; margin-bottom: 2px;">Rina</div>
+                                        Halo Pak Joko, stok masih ready. Mau pesan berapa pcs?
+                                        <div class="bubble-meta">15:02 &bull; Delivered</div>
+                                    </div>
+                                </div>
+                                <div class="msg-row">
+                                    <div class="bubble in">
+                                        Saya ambil 2 pcs ya kak, tolong totalnya.
+                                        <div class="bubble-meta">15:03</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="thread-reply">
+                                <input type="text" class="input" placeholder="Tulis balasan ke Pak Joko..." />
+                                <button type="button" class="btn btn-primary">Kirim</button>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- VIEW 2: BROADCAST & CAMPAIGN -->
+                <section id="view-broadcast" class="view-section hidden">
+                    <div class="page-header">
+                        <div>
+                            <h1 class="page-title">Broadcast &amp; Campaign</h1>
+                            <p class="page-sub">Kirim pesan massal langsung atau jadwalkan pengiriman otomatis.</p>
+                        </div>
+                    </div>
+
+                    <div class="card card-pad">
+                        <div class="tabs">
+                            <button type="button" class="tab active">Buat Broadcast</button>
+                            <button type="button" class="tab">Riwayat &amp; Terjadwal (2)</button>
+                        </div>
+
+                        <div style="display: flex; flex-direction: column; gap: 18px; max-width: 760px;">
+                            <div class="grid-2">
+                                <div>
+                                    <label class="field-label">Nama Campaign</label>
+                                    <input type="text" class="input" value="Promo Akhir Tahun" />
+                                </div>
+                                <div>
+                                    <label class="field-label">Perangkat Pengirim</label>
+                                    <select class="select">
+                                        <option>tester (6281933664535)</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="field-label">Target Penerima</label>
+                                <textarea rows="3" class="textarea" placeholder="Budi|081234567890&#10;Siti|081987654321">Budi|081234567890
+Siti|081987654321</textarea>
+                                <div class="field-hint">Format: Nama|Nomor per baris. Bisa juga memilih dari Grup Kontak.</div>
+                            </div>
+
+                            <div>
+                                <label class="field-label">Isi Pesan</label>
+                                <textarea rows="4" class="textarea">{Halo|Hai} Kak {nama}, ada promo akhir tahun untuk Anda.</textarea>
+                                <div class="field-hint">Mendukung variabel {nama} dan variasi kata {Halo|Hai}.</div>
+                            </div>
+
+                            <div class="grid-2">
+                                <div>
+                                    <label class="field-label">Jadwal Kirim (Opsional)</label>
+                                    <input type="datetime-local" class="input" />
+                                    <div class="field-hint">Kosongkan jika ingin langsung dikirim sekarang.</div>
+                                </div>
+                                <div>
+                                    <label class="field-label">Jeda Antar Pesan (Detik)</label>
+                                    <input type="number" class="input" value="5" />
+                                </div>
+                            </div>
+
+                            <div>
+                                <button type="button" class="btn btn-primary">Proses Broadcast</button>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- VIEW 3: CS AGENTS -->
+                <section id="view-agents" class="view-section hidden">
+                    <div class="page-header">
+                        <div>
+                            <h1 class="page-title">CS Agents</h1>
+                            <p class="page-sub">Kelola akun tim CS yang memiliki akses ke Shared Inbox.</p>
+                        </div>
+                    </div>
+
+                    <div class="grid-1-2">
+                        <div class="card card-pad" style="display: flex; flex-direction: column; gap: 12px;">
+                            <div style="font-weight: 700; font-size: 14px;">Tambah CS Agent</div>
+                            <div>
+                                <label class="field-label">Nama Lengkap</label>
+                                <input type="text" class="input" placeholder="Rina" />
+                            </div>
+                            <div>
+                                <label class="field-label">Email</label>
+                                <input type="email" class="input" placeholder="rina@yodi.my.id" />
+                            </div>
+                            <div>
+                                <label class="field-label">Password</label>
+                                <input type="password" class="input" placeholder="Minimal 8 karakter" />
+                            </div>
+                            <div>
+                                <label class="field-label">Role</label>
+                                <select class="select">
+                                    <option>CS Agent</option>
+                                    <option>Workspace Admin</option>
+                                </select>
+                            </div>
+                            <button type="button" class="btn btn-primary" style="justify-content: center;">Simpan Agent</button>
+                        </div>
+
+                        <div class="card card-pad">
+                            <div style="font-weight: 700; font-size: 14px; margin-bottom: 12px;">Daftar Tim</div>
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Nama</th>
+                                        <th>Email</th>
+                                        <th>Role</th>
+                                        <th style="text-align: right;">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td style="font-weight: 600;">Administrator</td>
+                                        <td>admin@yodi.my.id</td>
+                                        <td><span class="badge badge-accent">Owner</span></td>
+                                        <td style="text-align: right; color: var(--text-muted);">-</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="font-weight: 600;">Rina</td>
+                                        <td>rina@yodi.my.id</td>
+                                        <td><span class="badge">Agent</span></td>
+                                        <td style="text-align: right;"><button type="button" class="btn" style="padding: 4px 10px; font-size: 12px;">Hapus</button></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- VIEW 4: PANDUAN INTEGRASI -->
+                <section id="view-integration" class="view-section hidden">
+                    <div class="page-header">
+                        <div>
+                            <h1 class="page-title">Panduan Integrasi</h1>
+                            <p class="page-sub">Contoh kode untuk menghubungkan sistem eksternal ke API WA Gateway.</p>
+                        </div>
+                    </div>
+
+                    <div class="card card-pad">
+                        <div class="tabs">
+                            <button type="button" class="tab active">Laravel</button>
+                            <button type="button" class="tab">PHP Native</button>
+                            <button type="button" class="tab">WordPress</button>
+                            <button type="button" class="tab">Google Form</button>
+                        </div>
+
+                        <pre>Http::withToken('wag_dev_TOKEN_PERANGKAT_ANDA')
+    ->post('https://wa.yodi.my.id/api/v1/messages', [
+        'to'   => '081234567890',
+        'type' => 'text',
+        'text' => 'Halo, pesanan Anda sudah kami terima.',
+    ]);</pre>
+                    </div>
+                </section>
+
+            </div>
+        </main>
+    </div>
+
+    <script>
+        function switchView(viewId, el) {
+            document.querySelectorAll('.view-section').forEach(s => s.classList.add('hidden'));
+            document.getElementById('view-' + viewId).classList.remove('hidden');
+
+            document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+            if (el) el.classList.add('active');
+        }
+
+        function toggleTheme() {
+            const html = document.documentElement;
+            const isDark = html.classList.toggle('dark');
+            document.getElementById('themeToggle').textContent = isDark ? 'Mode Terang' : 'Mode Gelap';
+        }
+    </script>
+</body>
+</html>

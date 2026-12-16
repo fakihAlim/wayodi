@@ -10,6 +10,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Infolists\Components\ViewEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Grid;
@@ -59,6 +60,12 @@ class MessageResource extends Resource
                     TextEntry::make('body')
                         ->label('Isi Pesan / Caption')
                         ->placeholder('—')
+                        ->columnSpanFull(),
+
+                    ViewEntry::make('media_preview')
+                        ->label('Lampiran Gambar / Media')
+                        ->view('filament.app.infolists.message-media')
+                        ->visible(fn (Message $record): bool => $record->hasMedia())
                         ->columnSpanFull(),
 
                     TextEntry::make('error_message')

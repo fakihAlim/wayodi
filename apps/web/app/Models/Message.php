@@ -104,4 +104,34 @@ class Message extends Model
     {
         return $this->belongsTo(User::class);
     }
+
+    public function hasMedia(): bool
+    {
+        return ! empty($this->media_path) || ! empty($this->media_url);
+    }
+
+    public function isImage(): bool
+    {
+        if ($this->type === 'image') {
+            return true;
+        }
+
+        if ($this->media_mime && str_starts_with(strtolower($this->media_mime), 'image/')) {
+            return true;
+        }
+
+        $candidate = strtolower((string) ($this->media_filename ?: $this->media_url ?: ''));
+        $pathOnly = (string) parse_url($candidate, PHP_URL_PATH);
+
+        return (bool) preg_match('/\.(jpg|jpeg|png|gif|webp)$/', $pathOnly);
+    }
+
+    public function getMediaPreviewUrl(): ?string
+    {
+        if (! empty($this->media_path)) {
+            return route('messages.media', ['message' => $this->id]);
+        }
+
+        return ! empty($this->media_url) ? $this->media_url : null;
+    }
 }

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\MessageMediaController;
 use App\Models\Plan;
 use Illuminate\Support\Facades\Route;
 
@@ -13,4 +14,9 @@ Route::get('/', function () {
         'registrationEnabled' => $registrationEnabled,
         'publicPlans' => $publicPlans,
     ]);
+});
+
+Route::middleware('auth')->group(function (): void {
+    Route::get('/media/messages/{message}', [MessageMediaController::class, 'show'])
+        ->name('messages.media');
 });

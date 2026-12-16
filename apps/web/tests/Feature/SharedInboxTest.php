@@ -122,4 +122,56 @@ class SharedInboxTest extends TestCase
             ->get("/app/{$tenant->slug}/team-agents")
             ->assertOk();
     }
+
+    public function test_authorized_user_can_view_sent_image_message_media(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        \Illuminate\Support\Facades\Storage::disk('local')->put('wa-outbound/2026-12-16/test.png', 'fake-png-bytes');
+
+        $owner = User::factory()->create();
+        $otherUser = User::factory()->create();
+        $tenant = $owner->tenants()->firstOrFail();
+
+        $node = WaNode::query()->create([
+            'code' => 'node-media',
+            'name' => 'Node Media',
+            'base_url' => 'http://127.0.0.1:8081',
+            'secret_key' => 'media-secret',
+            'status' => 'online',
+        ]);
+
+        $device = Device::query()->create([
+            'tenant_id' => $tenant->id,
+            'wa_node_id' => $node->id,
+            'name' => 'WA Media',
+            'phone_number' => '628111555666',
+            'status' => 'connected',
+        ]);
+
+        $message = Message::query()->create([
+            'tenant_id' => $tenant->id,
+            'device_id' => $device->id,
+            'direction' => 'outbound',
+            'phone_number' => '6281234567890',
+            'type' => 'image',
+            'body' => 'Promo Gambar',
+            'media_disk' => 'local',
+            'media_path' => 'wa-outbound/2026-12-16/test.png',
+            'media_filename' => 'test.png',
+            'media_mime' => 'image/png',
+            'status' => 'sent',
+        ]);
+
+        $this->assertTrue($message->isImage());
+        $this->assertNotNull($message->getMediaPreviewUrl());
+
+        $this->actingAs($otherUser)
+            ->get(route('messages.media', ['message' => $message->id]))
+            ->assertForbidden();
+
+        $this->actingAs($owner)
+            ->get(route('messages.media', ['message' => $message->id]))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/png');
+    }
 }
