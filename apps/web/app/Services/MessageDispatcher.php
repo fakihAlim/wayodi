@@ -34,9 +34,14 @@ class MessageDispatcher
      */
     public function queueOutbound(Device $device, array $input): Message
     {
-        $recipient = PhoneNormalizer::normalize($input['to'] ?? null);
-        if ($recipient === null) {
-            throw new InvalidArgumentException('Nomor tujuan tidak valid. Gunakan nomor pribadi (contoh: 081234567890 atau 6281234567890).');
+        $rawTo = trim((string) ($input['to'] ?? ''));
+        if (str_ends_with($rawTo, '@g.us')) {
+            $recipient = $rawTo;
+        } else {
+            $recipient = PhoneNormalizer::normalize($rawTo);
+            if ($recipient === null) {
+                throw new InvalidArgumentException('Nomor tujuan tidak valid. Gunakan nomor pribadi (contoh: 081234567890 atau 6281234567890) atau JID grup (@g.us).');
+            }
         }
 
         $tenant = $device->tenant;

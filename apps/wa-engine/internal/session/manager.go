@@ -329,11 +329,23 @@ func (m *Manager) SendMessage(ctx context.Context, deviceID string, req SendMess
 		return SendMessageResult{}, err
 	}
 
-	cleanRecipient := normalizePhone(req.To)
-	if cleanRecipient == "" {
-		return SendMessageResult{}, errors.New("invalid recipient phone number (personal 1-on-1 number required)")
+	trimmedTo := strings.TrimSpace(req.To)
+	var recipientJID types.JID
+	var cleanRecipient string
+	if strings.HasSuffix(trimmedTo, "@g.us") {
+		parsedJID, parseErr := types.ParseJID(trimmedTo)
+		if parseErr != nil || parsedJID.Server != types.GroupServer {
+			return SendMessageResult{}, errors.New("invalid group JID")
+		}
+		recipientJID = parsedJID
+		cleanRecipient = parsedJID.String()
+	} else {
+		cleanRecipient = normalizePhone(trimmedTo)
+		if cleanRecipient == "" {
+			return SendMessageResult{}, errors.New("invalid recipient phone number (personal number or @g.us group JID required)")
+		}
+		recipientJID = types.NewJID(cleanRecipient, types.DefaultUserServer)
 	}
-	recipientJID := types.NewJID(cleanRecipient, types.DefaultUserServer)
 
 	if req.Typing {
 		dur := req.TypingDurationSec
@@ -586,8 +598,7 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 		})
 
 	case *events.Receipt:
-		// Ignore group/broadcast receipts in Phase 1 personal-only mode.
-		if evt.Chat.Server != types.DefaultUserServer && evt.Chat.Server != types.HiddenUserServer {
+		if evt.Chat.Server != types.DefaultUserServer && evt.Chat.Server != types.HiddenUserServer && evt.Chat.Server != types.GroupServer {
 			return
 		}
 		mappedStatus := mapReceiptType(evt.Type)
@@ -604,16 +615,11 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 		}
 
 	case *events.Message:
-		// Phase 1 strict guardrail: ignore WhatsApp Groups (@g.us), Status Broadcasts, Newsletters, and our own outbound echoes.
-		if evt.Info.IsFromMe || evt.Info.IsGroup {
+		// Ignore status broadcasts, newsletters, and our own outbound echoes.
+		if evt.Info.IsFromMe {
 			return
 		}
-		if evt.Info.Chat.Server != types.DefaultUserServer && evt.Info.Chat.Server != types.HiddenUserServer {
-			return
-		}
-
-		msgType, textBody, mimeType, fileName := extractInboundContent(evt.Message)
-		if msgType == "" {
+		if evt.Info.Chat.Server != types.DefaultUserServer && evt.Info.Chat.Server != types.HiddenUserServer && evt.Info.Chat.Server != types.GroupServer {
 			return
 		}
 
@@ -622,17 +628,72 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 			senderPhone = evt.Info.SenderAlt.User
 		}
 
-		m.notifier.Emit("message.received", sess.deviceID, map[string]any{
+		// Anti-revoke: emit message.revoked when sender deletes a message for everyone.
+		if pm := evt.Message.GetProtocolMessage(); pm != nil && pm.GetType() == waE2E.ProtocolMessage_REVOKE && pm.GetKey() != nil {
+			m.notifier.Emit("message.revoked", sess.deviceID, map[string]any{
+				"wa_message_id": pm.GetKey().GetID(),
+				"chat_jid":      evt.Info.Chat.String(),
+				"is_group":      evt.Info.IsGroup,
+				"revoked_by":    senderPhone,
+				"revoked_at":    evt.Info.Timestamp.Unix(),
+			})
+			return
+		}
+
+		msgType, textBody, mimeType, fileName, downloadable := extractInboundContent(evt.Message)
+		if msgType == "" {
+			return
+		}
+
+		var mediaBase64 string
+		if downloadable != nil {
+			dlCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			data, dlErr := sess.client.Download(dlCtx, downloadable)
+			cancel()
+			if dlErr != nil {
+				log.Printf("[session] download inbound %s failed for %s: %v", msgType, sess.deviceID, dlErr)
+			} else if int64(len(data)) > 0 && int64(len(data)) <= 5*1024*1024 && int64(len(data)) <= m.maxMediaBytes {
+				if mimeType == "" {
+					mimeType = http.DetectContentType(data)
+				}
+				if fileName == "" {
+					fileName = defaultFilename(mimeType)
+				}
+				mediaBase64 = base64.StdEncoding.EncodeToString(data)
+			}
+		}
+
+		fromValue := senderPhone
+		groupName := ""
+		if evt.Info.IsGroup {
+			fromValue = evt.Info.Chat.String()
+			gCtx, gCancel := context.WithTimeout(context.Background(), 3*time.Second)
+			if gInfo, gErr := sess.client.GetGroupInfo(gCtx, evt.Info.Chat); gErr == nil && gInfo != nil {
+				groupName = gInfo.Name
+			}
+			gCancel()
+		}
+
+		payload := map[string]any{
 			"wa_message_id": string(evt.Info.ID),
-			"from":          senderPhone,
+			"from":          fromValue,
+			"sender_phone":  senderPhone,
 			"sender_jid":    evt.Info.Sender.String(),
+			"chat_jid":      evt.Info.Chat.String(),
+			"is_group":      evt.Info.IsGroup,
+			"group_name":    groupName,
 			"push_name":     evt.Info.PushName,
 			"type":          msgType,
 			"text":          textBody,
 			"mime_type":     mimeType,
 			"filename":      fileName,
 			"received_at":   evt.Info.Timestamp.Unix(),
-		})
+		}
+		if mediaBase64 != "" {
+			payload["media_base64"] = mediaBase64
+		}
+
+		m.notifier.Emit("message.received", sess.deviceID, payload)
 	}
 }
 
@@ -841,29 +902,36 @@ func mapReceiptType(rt types.ReceiptType) string {
 	}
 }
 
-func extractInboundContent(msg *waE2E.Message) (msgType, body, mimeType, fileName string) {
+func extractInboundContent(msg *waE2E.Message) (msgType, body, mimeType, fileName string, downloadable whatsmeow.DownloadableMessage) {
 	if msg == nil {
-		return "", "", "", ""
+		return "", "", "", "", nil
 	}
 	if txt := msg.GetConversation(); txt != "" {
-		return "text", txt, "", ""
+		return "text", txt, "", "", nil
 	}
 	if ext := msg.GetExtendedTextMessage(); ext != nil && ext.GetText() != "" {
-		return "text", ext.GetText(), "", ""
+		return "text", ext.GetText(), "", "", nil
 	}
 	if img := msg.GetImageMessage(); img != nil {
-		return "image", img.GetCaption(), img.GetMimetype(), ""
+		return "image", img.GetCaption(), img.GetMimetype(), "", img
+	}
+	if stk := msg.GetStickerMessage(); stk != nil {
+		mimeType = stk.GetMimetype()
+		if mimeType == "" {
+			mimeType = "image/webp"
+		}
+		return "sticker", "", mimeType, "sticker.webp", stk
 	}
 	if doc := msg.GetDocumentMessage(); doc != nil {
-		return "document", doc.GetCaption(), doc.GetMimetype(), doc.GetFileName()
+		return "document", doc.GetCaption(), doc.GetMimetype(), doc.GetFileName(), doc
 	}
 	if vid := msg.GetVideoMessage(); vid != nil {
-		return "video", vid.GetCaption(), vid.GetMimetype(), ""
+		return "video", vid.GetCaption(), vid.GetMimetype(), "", vid
 	}
 	if aud := msg.GetAudioMessage(); aud != nil {
-		return "audio", "", aud.GetMimetype(), ""
+		return "audio", "", aud.GetMimetype(), "", aud
 	}
-	return "", "", "", ""
+	return "", "", "", "", nil
 }
 
 func defaultFilename(mimeType string) string {

@@ -18,7 +18,7 @@
                             <x-filament::input
                                 type="text"
                                 wire:model.live.debounce.300ms="search"
-                                placeholder="Cari nama atau nomor..."
+                                placeholder="Cari nama, grup, atau nomor..."
                             />
                         </x-filament::input.wrapper>
 
@@ -27,6 +27,7 @@
                                 'all' => 'Semua',
                                 'mine' => 'Saya',
                                 'unassigned' => 'Belum ada CS',
+                                'groups' => 'Grup',
                                 'open' => 'Open',
                                 'resolved' => 'Selesai',
                             ] as $key => $label)
@@ -51,6 +52,9 @@
                                 <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem;">
                                     <span style="font-weight: 600; font-size: 0.8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                                         {{ $conv->contact_name ?: $conv->phone_number }}
+                                        @if ($conv->is_group)
+                                            <span style="font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 4px; background: rgba(59, 130, 246, 0.15); color: #2563eb; margin-left: 4px;">GRUP</span>
+                                        @endif
                                     </span>
                                     <span style="font-size: 0.6875rem; opacity: 0.65; flex-shrink: 0;">
                                         {{ $conv->last_message_at?->diffForHumans(short: true) ?? '' }}
@@ -90,6 +94,9 @@
                             <div>
                                 <div style="font-size: 0.9375rem; font-weight: 700;">
                                     {{ $active->contact_name ?: $active->phone_number }}
+                                    @if ($active->is_group)
+                                        <span style="font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 4px; background: rgba(59, 130, 246, 0.15); color: #2563eb; margin-left: 6px;">GRUP WHATSAPP</span>
+                                    @endif
                                 </div>
                                 <div style="font-size: 0.75rem; opacity: 0.7;">
                                     {{ $active->phone_number }} &bull; Perangkat: {{ $active->device?->name ?? '-' }}
@@ -122,15 +129,34 @@
                             @forelse ($active->messages()->orderBy('created_at')->get() as $msg)
                                 @php($isOutbound = $msg->direction === 'outbound')
                                 @php($mediaUrl = $msg->getMediaPreviewUrl())
+                                @php($isSticker = $msg->isSticker() && $mediaUrl)
                                 <div style="display: flex; {{ $isOutbound ? 'justify-content: flex-end;' : 'justify-content: flex-start;' }}">
-                                    <div style="max-width: 72%; padding: 0.625rem 0.875rem; border-radius: 0.75rem; font-size: 0.8125rem; line-height: 1.45; {{ $isOutbound ? 'background: #059669; color: #ffffff;' : 'background: rgba(128, 128, 128, 0.14); color: inherit; border: 1px solid rgba(128, 128, 128, 0.22);' }}">
+                                    <div style="max-width: 72%; {{ $isSticker ? 'padding: 0.25rem; background: transparent;' : 'padding: 0.625rem 0.875rem; border-radius: 0.75rem; font-size: 0.8125rem; line-height: 1.45;' . ($isOutbound ? ' background: #059669; color: #ffffff;' : ' background: rgba(128, 128, 128, 0.14); color: inherit; border: 1px solid rgba(128, 128, 128, 0.22);') }} {{ $msg->is_revoked ? 'border: 1px dashed #dc2626;' : '' }}">
                                         @if ($isOutbound && $msg->user)
                                             <div style="font-size: 0.625rem; font-weight: 700; text-transform: uppercase; opacity: 0.85; margin-bottom: 3px;">
                                                 {{ $msg->user->name }}
                                             </div>
+                                        @elseif (! $isOutbound && $active->is_group && $msg->sender_name)
+                                            <div style="font-size: 0.6875rem; font-weight: 700; color: #059669; margin-bottom: 3px;">
+                                                {{ $msg->sender_name }}
+                                            </div>
                                         @endif
 
-                                        @if ($mediaUrl && $msg->isImage())
+                                        @if ($msg->is_revoked)
+                                            <div style="font-size: 0.625rem; font-weight: 700; color: #dc2626; margin-bottom: 4px; text-transform: uppercase; {{ $isOutbound ? 'color: #fecaca;' : '' }}">
+                                                Dihapus pengirim {{ $msg->revoked_at ? '(' . $msg->revoked_at->format('H:i') . ')' : '' }}
+                                            </div>
+                                        @endif
+
+                                        @if ($isSticker)
+                                            <a href="{{ $mediaUrl }}" target="_blank" rel="noopener noreferrer" style="display: block;">
+                                                <img
+                                                    src="{{ $mediaUrl }}"
+                                                    alt="Sticker"
+                                                    style="max-width: 140px; max-height: 140px; object-fit: contain; display: block;"
+                                                />
+                                            </a>
+                                        @elseif ($mediaUrl && $msg->isImage())
                                             <a href="{{ $mediaUrl }}" target="_blank" rel="noopener noreferrer" style="display: block; margin-bottom: 6px;">
                                                 <img
                                                     src="{{ $mediaUrl }}"
@@ -142,6 +168,10 @@
                                             <a href="{{ $mediaUrl }}" target="_blank" rel="noopener noreferrer" style="display: block; margin-bottom: 6px; font-size: 0.75rem; text-decoration: underline; color: inherit;">
                                                 Lampiran: {{ $msg->media_filename ?: $mediaUrl }}
                                             </a>
+                                        @elseif ($msg->type === 'sticker')
+                                            <div style="font-size: 0.75rem; font-style: italic; opacity: 0.75;">[Sticker]</div>
+                                        @elseif ($msg->type === 'image')
+                                            <div style="font-size: 0.75rem; font-style: italic; opacity: 0.75;">[Gambar]</div>
                                         @endif
 
                                         @if ($msg->body)
@@ -179,13 +209,45 @@
                                     Kirim
                                 </x-filament::button>
                             </div>
-                            <x-filament::input.wrapper>
-                                <x-filament::input
-                                    type="url"
-                                    wire:model="replyMediaUrl"
-                                    placeholder="URL gambar / dokumen opsional..."
-                                />
-                            </x-filament::input.wrapper>
+
+                            <div style="display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;">
+                                <label style="display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.3125rem 0.625rem; border-radius: 0.375rem; border: 1px solid rgba(128, 128, 128, 0.25); font-size: 0.75rem; font-weight: 500; cursor: pointer;">
+                                    <span>Lampiran File</span>
+                                    <input
+                                        type="file"
+                                        wire:model="attachment"
+                                        style="display: none;"
+                                        accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip"
+                                    />
+                                </label>
+
+                                @if ($attachment)
+                                    <span style="font-size: 0.75rem; display: inline-flex; align-items: center; gap: 0.5rem;">
+                                        <span>{{ method_exists($attachment, 'getClientOriginalName') ? $attachment->getClientOriginalName() : 'File terpilih' }}</span>
+                                        <button
+                                            type="button"
+                                            wire:click="$set('attachment', null)"
+                                            style="background: none; border: none; color: #dc2626; font-size: 0.75rem; font-weight: 600; cursor: pointer;"
+                                        >
+                                            Hapus
+                                        </button>
+                                    </span>
+                                @endif
+
+                                <div style="flex: 1; min-width: 180px;">
+                                    <x-filament::input.wrapper>
+                                        <x-filament::input
+                                            type="url"
+                                            wire:model="replyMediaUrl"
+                                            placeholder="Atau URL gambar / dokumen opsional..."
+                                        />
+                                    </x-filament::input.wrapper>
+                                </div>
+                            </div>
+
+                            @error('attachment')
+                                <p style="color: #dc2626; font-size: 0.75rem; margin: 0;">{{ $message }}</p>
+                            @enderror
                         </form>
                     @else
                         <div style="flex: 1; display: flex; align-items: center; justify-content: center; padding: 2rem; text-align: center; opacity: 0.7; font-size: 0.8125rem;">

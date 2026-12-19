@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\User;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -15,13 +16,18 @@ class InboxService
     ) {
     }
 
-    public function reply(Conversation $conversation, User $agent, string $text, ?string $mediaUrl = null): Message
-    {
+    public function reply(
+        Conversation $conversation,
+        User $agent,
+        string $text,
+        ?string $mediaUrl = null,
+        ?UploadedFile $attachment = null,
+    ): Message {
         $trimmedText = trim($text);
         $trimmedMediaUrl = $mediaUrl !== null ? trim($mediaUrl) : null;
 
-        if ($trimmedText === '' && empty($trimmedMediaUrl)) {
-            throw new InvalidArgumentException('Isi pesan atau URL media tidak boleh kosong.');
+        if ($trimmedText === '' && empty($trimmedMediaUrl) && ! $attachment) {
+            throw new InvalidArgumentException('Isi pesan, lampiran file, atau URL media tidak boleh kosong.');
         }
 
         $device = $conversation->device;
@@ -29,11 +35,26 @@ class InboxService
             throw new InvalidArgumentException('Perangkat WhatsApp untuk percakapan ini tidak ditemukan.');
         }
 
+        $msgType = 'text';
+        if ($attachment instanceof UploadedFile) {
+            $mime = strtolower((string) $attachment->getMimeType());
+            $msgType = match (true) {
+                str_starts_with($mime, 'image/') => 'image',
+                str_starts_with($mime, 'video/') => 'video',
+                str_starts_with($mime, 'audio/') => 'audio',
+                default => 'document',
+            };
+        } elseif (! empty($trimmedMediaUrl)) {
+            $pathOnly = strtolower((string) parse_url($trimmedMediaUrl, PHP_URL_PATH));
+            $msgType = preg_match('/\.(jpg|jpeg|png|gif|webp)$/', $pathOnly) ? 'image' : 'document';
+        }
+
         $message = $this->dispatcher->queueOutbound($device, [
             'to' => $conversation->phone_number,
-            'type' => ! empty($trimmedMediaUrl) ? 'document' : 'text',
+            'type' => $msgType,
             'text' => $trimmedText !== '' ? $trimmedText : null,
             'media_url' => ! empty($trimmedMediaUrl) ? $trimmedMediaUrl : null,
+            'file' => $attachment,
             'source' => 'inbox',
             'conversation_id' => $conversation->id,
             'user_id' => $agent->id,
@@ -42,7 +63,9 @@ class InboxService
             ],
         ]);
 
-        $preview = $trimmedText !== '' ? $trimmedText : '[Media] ' . $trimmedMediaUrl;
+        $preview = $trimmedText !== ''
+            ? $trimmedText
+            : ($attachment ? '[Lampiran] ' . $attachment->getClientOriginalName() : '[Media] ' . $trimmedMediaUrl);
 
         $conversation->update([
             'unread_count' => 0,

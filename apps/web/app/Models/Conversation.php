@@ -16,6 +16,7 @@ class Conversation extends Model
         'device_id',
         'contact_id',
         'phone_number',
+        'is_group',
         'contact_name',
         'assigned_user_id',
         'status',
@@ -29,6 +30,7 @@ class Conversation extends Model
     protected function casts(): array
     {
         return [
+            'is_group' => 'boolean',
             'unread_count' => 'integer',
             'last_message_at' => 'datetime',
             'resolved_at' => 'datetime',

@@ -10,12 +10,15 @@ use BackedEnum;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
+use Livewire\WithFileUploads;
 use Throwable;
 use UnitEnum;
 
 class SharedInbox extends Page
 {
+    use WithFileUploads;
     protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-inbox';
 
     protected static ?string $navigationLabel = 'Shared Inbox';
@@ -37,6 +40,8 @@ class SharedInbox extends Page
     public string $replyText = '';
 
     public string $replyMediaUrl = '';
+
+    public $attachment = null;
 
     public function mount(): void
     {
@@ -76,15 +81,24 @@ class SharedInbox extends Page
         }
 
         try {
+            if ($this->attachment !== null) {
+                $maxKb = (int) config('wagateway.max_upload_kb', 16384);
+                $this->validate([
+                    'attachment' => ["file", "max:{$maxKb}"],
+                ]);
+            }
+
             $inboxService->reply(
                 conversation: $conversation,
                 agent: $user,
                 text: $this->replyText,
                 mediaUrl: $this->replyMediaUrl !== '' ? $this->replyMediaUrl : null,
+                attachment: $this->attachment instanceof UploadedFile ? $this->attachment : null,
             );
 
             $this->replyText = '';
             $this->replyMediaUrl = '';
+            $this->attachment = null;
         } catch (Throwable $e) {
             Notification::make()
                 ->title('Gagal mengirim balasan')
@@ -155,6 +169,8 @@ class SharedInbox extends Page
             $query->whereNull('assigned_user_id');
         } elseif ($this->filter === 'open') {
             $query->where('status', 'open');
+        } elseif ($this->filter === 'groups') {
+            $query->where('is_group', true);
         } elseif ($this->filter === 'resolved') {
             $query->where('status', 'resolved');
         }

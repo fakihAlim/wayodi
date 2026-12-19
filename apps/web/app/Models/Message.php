@@ -39,6 +39,9 @@ class Message extends Model
         'media_mime',
         'wa_message_id',
         'status',
+        'is_revoked',
+        'revoked_at',
+        'revoked_by',
         'error_message',
         'source',
         'metadata',
@@ -55,6 +58,8 @@ class Message extends Model
         return [
             'metadata' => 'array',
             'quota_reserved' => 'boolean',
+            'is_revoked' => 'boolean',
+            'revoked_at' => 'datetime',
             'queued_at' => 'datetime',
             'sent_at' => 'datetime',
             'delivered_at' => 'datetime',
@@ -110,9 +115,14 @@ class Message extends Model
         return ! empty($this->media_path) || ! empty($this->media_url);
     }
 
+    public function isSticker(): bool
+    {
+        return $this->type === 'sticker';
+    }
+
     public function isImage(): bool
     {
-        if ($this->type === 'image') {
+        if ($this->type === 'image' || $this->type === 'sticker') {
             return true;
         }
 

@@ -174,4 +174,123 @@ class SharedInboxTest extends TestCase
             ->assertOk()
             ->assertHeader('Content-Type', 'image/png');
     }
+
+    public function test_group_message_sticker_attachment_reply_and_anti_revoke(): void
+    {
+        Queue::fake();
+        \Illuminate\Support\Facades\Storage::fake('local');
+
+        $owner = User::factory()->create(['name' => 'Owner']);
+        $agent = User::factory()->create(['name' => 'CS Ani']);
+        $tenant = $owner->tenants()->firstOrFail();
+        $tenant->users()->attach($agent->id, ['role' => 'agent']);
+
+        $plan = Plan::query()->create([
+            'slug' => 'grp-plan-' . uniqid(),
+            'name' => 'Group Plan',
+            'max_devices' => 5,
+            'monthly_message_limit' => 500,
+        ]);
+
+        Subscription::query()->updateOrCreate(
+            ['tenant_id' => $tenant->id],
+            [
+                'plan_id' => $plan->id,
+                'status' => 'active',
+                'starts_at' => now(),
+                'expires_at' => now()->addMonth(),
+                'messages_used' => 0,
+            ],
+        );
+
+        $node = WaNode::query()->create([
+            'code' => 'node-grp',
+            'name' => 'Node Group',
+            'base_url' => 'http://127.0.0.1:8081',
+            'secret_key' => 'grp-secret-123',
+            'status' => 'online',
+        ]);
+
+        $device = Device::query()->create([
+            'tenant_id' => $tenant->id,
+            'wa_node_id' => $node->id,
+            'name' => 'WA Group Line',
+            'phone_number' => '628111888777',
+            'status' => 'connected',
+        ]);
+
+        // 1. Group text message
+        $this->postJson('/api/internal/wa-events', [
+            'node_id' => 'node-grp',
+            'event' => 'message.received',
+            'device_id' => $device->id,
+            'data' => [
+                'from' => '120363012345678901@g.us',
+                'chat_jid' => '120363012345678901@g.us',
+                'is_group' => true,
+                'group_name' => 'Grup Tim Support',
+                'sender_phone' => '6285211112222',
+                'push_name' => 'Budi',
+                'wa_message_id' => 'WAMID-GRP-1',
+                'type' => 'text',
+                'text' => 'Pesan penting sebelum dihapus',
+            ],
+        ], ['X-Node-Secret' => 'grp-secret-123'])->assertOk();
+
+        $conv = Conversation::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('phone_number', '120363012345678901@g.us')
+            ->firstOrFail();
+
+        $this->assertTrue($conv->is_group);
+        $this->assertSame('Grup Tim Support', $conv->contact_name);
+
+        // 2. Inbound sticker with base64 media
+        $this->postJson('/api/internal/wa-events', [
+            'node_id' => 'node-grp',
+            'event' => 'message.received',
+            'device_id' => $device->id,
+            'data' => [
+                'from' => '120363012345678901@g.us',
+                'chat_jid' => '120363012345678901@g.us',
+                'is_group' => true,
+                'sender_phone' => '6285211112222',
+                'push_name' => 'Budi',
+                'wa_message_id' => 'WAMID-STK-1',
+                'type' => 'sticker',
+                'mime_type' => 'image/webp',
+                'filename' => 'sticker.webp',
+                'media_base64' => base64_encode('fake-webp-bytes'),
+            ],
+        ], ['X-Node-Secret' => 'grp-secret-123'])->assertOk();
+
+        $stickerMsg = Message::query()->where('wa_message_id', 'WAMID-STK-1')->firstOrFail();
+        $this->assertTrue($stickerMsg->isSticker());
+        $this->assertTrue($stickerMsg->isImage());
+        $this->assertNotNull($stickerMsg->media_path);
+
+        // 3. Sender revokes WAMID-GRP-1 — original text must remain readable!
+        $this->postJson('/api/internal/wa-events', [
+            'node_id' => 'node-grp',
+            'event' => 'message.revoked',
+            'device_id' => $device->id,
+            'data' => [
+                'wa_message_id' => 'WAMID-GRP-1',
+                'revoked_by' => '6285211112222',
+                'revoked_at' => now()->timestamp,
+            ],
+        ], ['X-Node-Secret' => 'grp-secret-123'])->assertOk();
+
+        $revokedMsg = Message::query()->where('wa_message_id', 'WAMID-GRP-1')->firstOrFail();
+        $this->assertTrue($revokedMsg->is_revoked);
+        $this->assertNotNull($revokedMsg->revoked_at);
+        $this->assertSame('Pesan penting sebelum dihapus', $revokedMsg->body);
+
+        // 4. CS Agent replies to group with an image attachment
+        $file = \Illuminate\Http\UploadedFile::fake()->image('bukti.png');
+        $reply = app(InboxService::class)->reply($conv, $agent, 'Ini lampirannya ya', null, $file);
+        $this->assertSame('120363012345678901@g.us', $reply->phone_number);
+        $this->assertSame('image', $reply->type);
+        $this->assertNotNull($reply->media_path);
+    }
 }
