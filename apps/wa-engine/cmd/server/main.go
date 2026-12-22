@@ -16,6 +16,7 @@ import (
 	"github.com/wagateway/wa-engine/internal/webhook"
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	"go.mau.fi/whatsmeow/store"
+	"google.golang.org/protobuf/proto"
 )
 
 func init() {
@@ -26,7 +27,8 @@ func init() {
 
 func main() {
 	cfg := config.Load()
-	log.Printf("[wa-engine] starting node=%s listen=%s sessions_dir=%s", cfg.NodeID, cfg.ListenAddr, cfg.SessionsDir)
+	store.DeviceProps.RequireFullSync = proto.Bool(cfg.FullHistorySync)
+	log.Printf("[wa-engine] starting node=%s listen=%s sessions_dir=%s full_history_sync=%v", cfg.NodeID, cfg.ListenAddr, cfg.SessionsDir, cfg.FullHistorySync)
 
 	notifier := webhook.NewNotifier(cfg.LaravelCallbackURL, cfg.NodeID, cfg.InternalSecret)
 	manager, err := session.NewManager(cfg.SessionsDir, cfg.MediaDir, cfg.LogLevel, cfg.MaxMediaBytes, notifier)

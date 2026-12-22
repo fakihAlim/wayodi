@@ -279,6 +279,30 @@ class WaEngineClient
         }
     }
 
+    public function joinGroup(Device $device, string $inviteLinkOrCode): array
+    {
+        $node = $this->resolveNode($device);
+        $resp = $this->requestForNode($node, 25)->post("/sessions/{$device->id}/groups/join", [
+            'invite_link' => $inviteLinkOrCode,
+        ]);
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal bergabung ke grup WhatsApp.');
+        }
+
+        return $resp->json('data') ?? [];
+    }
+
+    public function updateGroupSettings(Device $device, string $groupJid, array $settings): void
+    {
+        $node = $this->resolveNode($device);
+        $resp = $this->requestForNode($node, 25)->patch("/sessions/{$device->id}/groups/" . rawurlencode($groupJid) . '/settings', $settings);
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal memperbarui pengaturan grup WhatsApp.');
+        }
+    }
+
     public function fetchMediaStream(Device $device, string $mediaId)
     {
         $node = $this->resolveNode($device);

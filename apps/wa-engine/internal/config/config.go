@@ -14,6 +14,7 @@ type Config struct {
 	LaravelCallbackURL string
 	LogLevel           string
 	MaxMediaBytes      int64
+	FullHistorySync    bool
 }
 
 func Load() Config {
@@ -21,6 +22,13 @@ func Load() Config {
 	if raw := os.Getenv("WA_MAX_MEDIA_MB"); raw != "" {
 		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil && parsed > 0 {
 			maxMB = parsed
+		}
+	}
+
+	fullHistorySync := true
+	if raw := os.Getenv("WA_FULL_HISTORY_SYNC"); raw != "" {
+		if parsed, err := strconv.ParseBool(raw); err == nil {
+			fullHistorySync = parsed
 		}
 	}
 
@@ -33,6 +41,7 @@ func Load() Config {
 		LaravelCallbackURL: envOr("WA_LARAVEL_CALLBACK_URL", "http://127.0.0.1:8000/api/internal/wa-events"),
 		LogLevel:           envOr("WA_LOG_LEVEL", "INFO"),
 		MaxMediaBytes:      maxMB * 1024 * 1024,
+		FullHistorySync:    fullHistorySync,
 	}
 }
 

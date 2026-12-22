@@ -109,6 +109,9 @@ class MessageApiController extends Controller
             'poll_options' => ['nullable', 'array', 'min:2', 'max:12'],
             'poll_options.*' => ['string', 'max:100'],
             'poll_selectable_count' => ['nullable', 'integer', 'min:1', 'max:12'],
+            'forward' => ['nullable', 'boolean'],
+            'link_preview' => ['nullable', 'boolean'],
+            'view_once' => ['nullable', 'boolean'],
             'metadata' => ['nullable', 'array'],
         ]);
 
@@ -176,7 +179,7 @@ class MessageApiController extends Controller
         if (! empty($validated['mentions'])) {
             $metadata['mentions'] = array_values($validated['mentions']);
         }
-        foreach (['latitude', 'longitude', 'location_name', 'location_address', 'contact_name', 'contact_phone', 'vcard', 'poll_question', 'poll_options', 'poll_selectable_count'] as $extraKey) {
+        foreach (['latitude', 'longitude', 'location_name', 'location_address', 'contact_name', 'contact_phone', 'vcard', 'poll_question', 'poll_options', 'poll_selectable_count', 'forward', 'link_preview', 'view_once'] as $extraKey) {
             if (array_key_exists($extraKey, $validated) && $validated[$extraKey] !== null) {
                 $metadata[$extraKey] = $validated[$extraKey];
             }

@@ -102,6 +102,11 @@ class SendWhatsAppMessageJob implements ShouldQueue
             if (! empty($meta['poll_options']) && is_array($meta['poll_options'])) {
                 $payload['poll_options'] = array_values(array_map('strval', $meta['poll_options']));
             }
+            foreach (['forward', 'link_preview', 'view_once'] as $boolKey) {
+                if (! empty($meta[$boolKey])) {
+                    $payload[$boolKey] = true;
+                }
+            }
 
             if (! empty($message->media_path) && ! empty($message->media_disk)) {
                 $disk = Storage::disk($message->media_disk);
@@ -122,6 +127,8 @@ class SendWhatsAppMessageJob implements ShouldQueue
                 'sent_at' => now(),
                 'error_message' => null,
             ]);
+
+            app(\App\Services\ChatwootService::class)->mirrorMessage($device, $message);
 
             if ($device->wantsWebhookEvent('message.status')) {
                 DispatchWebhookJob::dispatch(

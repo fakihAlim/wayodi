@@ -29,6 +29,9 @@ curl -X POST "{{ $baseUrl }}/api/v1/messages" \
     "reply_sender": "6281234567890",
     "reply_text": "Pesan yang dibalas",
     "mentions": ["6281234567890"],
+    "forward": false,
+    "link_preview": true,
+    "view_once": false,
     "options": { "typing": true, "delay_seconds": 0 }
   }'
 
@@ -133,13 +136,22 @@ POST   {{ $baseUrl }}/api/v1/groups/{group_jid}/participants
 GET    {{ $baseUrl }}/api/v1/groups/{group_jid}/invite-link?reset=false
 
 # Keluar dari grup
-POST   {{ $baseUrl }}/api/v1/groups/{group_jid}/leave</pre>
+POST   {{ $baseUrl }}/api/v1/groups/{group_jid}/leave
+
+# Gabung ke grup lewat link/kode undangan
+POST   {{ $baseUrl }}/api/v1/groups/join
+       { "invite_link": "https://chat.whatsapp.com/ABC123..." }
+
+# Pengaturan grup (announce, locked, approval_mode, ephemeral_sec: 0|86400|604800|7776000)
+PATCH  {{ $baseUrl }}/api/v1/groups/{group_jid}/settings
+       { "announce": true, "locked": true, "approval_mode": false, "ephemeral_sec": 604800 }</pre>
         </x-filament::section>
 
         <x-filament::section>
             <x-slot name="heading">5. Verifikasi Keamanan Webhook (WhatsApp &amp; Xendit)</x-slot>
             <p class="mb-2 text-sm text-gray-600 dark:text-gray-300">
                 Callback pembayaran Xendit diarahkan ke <code>POST {{ $baseUrl }}/api/webhooks/xendit</code> (diverifikasi dengan <code>XENDIT_WEBHOOK_TOKEN</code>).
+                Sinkronisasi dua arah Chatwoot tersedia di menu <strong>Integrasi &amp; API &rarr; Integrasi Chatwoot</strong> (<code>POST {{ $baseUrl }}/api/webhooks/chatwoot/{device_id}</code>).
                 Outbound webhook WA menyertakan header <code>X-Webhook-Event</code> dan <code>X-Webhook-Signature: sha256=&lt;HMAC&gt;</code>:
             </p>
             <pre class="overflow-x-auto rounded-lg bg-gray-950 p-4 text-xs text-gray-100">$expected = 'sha256=' . hash_hmac('sha256', file_get_contents('php://input'), $webhookSecret);

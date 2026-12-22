@@ -53,6 +53,26 @@ class SharedInbox extends Page
 
     public string $editingText = '';
 
+    public string $specialPanel = ''; // '', 'location', 'contact', 'poll'
+
+    public string $locLat = '';
+
+    public string $locLng = '';
+
+    public string $locName = '';
+
+    public string $contactName = '';
+
+    public string $contactPhone = '';
+
+    public string $pollQuestion = '';
+
+    public string $pollOptions = '';
+
+    public ?string $forwardingMessageId = null;
+
+    public string $forwardTo = '';
+
     public function mount(): void
     {
         $first = $this->getConversationsProperty()->first();
@@ -79,7 +99,120 @@ class SharedInbox extends Page
         $this->selectedConversationId = $conversation->id;
         $this->cancelReply();
         $this->cancelEdit();
+        $this->specialPanel = '';
+        $this->cancelForward();
         app(InboxService::class)->markAsRead($conversation);
+    }
+
+    public function toggleSpecialPanel(string $panel): void
+    {
+        $this->cancelEdit();
+        $this->cancelForward();
+        $this->specialPanel = $this->specialPanel === $panel ? '' : $panel;
+    }
+
+    public function sendSpecialMessage(InboxService $inboxService): void
+    {
+        $conversation = $this->getSelectedConversationProperty();
+        /** @var User|null $user */
+        $user = auth()->user();
+        if (! $conversation || ! $user) {
+            return;
+        }
+
+        try {
+            if ($this->specialPanel === 'location') {
+                if ($this->locLat === '' || $this->locLng === '') {
+                    throw new \InvalidArgumentException('Latitude dan Longitude wajib diisi.');
+                }
+                $label = trim($this->locName) !== '' ? trim($this->locName) : "{$this->locLat}, {$this->locLng}";
+                $inboxService->sendSpecial($conversation, $user, 'location', [
+                    'latitude' => (float) $this->locLat,
+                    'longitude' => (float) $this->locLng,
+                    'location_name' => trim($this->locName) ?: null,
+                ], $label);
+                $this->reset(['locLat', 'locLng', 'locName']);
+            } elseif ($this->specialPanel === 'contact') {
+                if (trim($this->contactName) === '' || trim($this->contactPhone) === '') {
+                    throw new \InvalidArgumentException('Nama dan nomor kontak wajib diisi.');
+                }
+                $inboxService->sendSpecial($conversation, $user, 'contact', [
+                    'contact_name' => trim($this->contactName),
+                    'contact_phone' => trim($this->contactPhone),
+                ], trim($this->contactName));
+                $this->reset(['contactName', 'contactPhone']);
+            } elseif ($this->specialPanel === 'poll') {
+                $opts = array_values(array_filter(array_map('trim', preg_split('/[\r\n;]+/', $this->pollOptions) ?: [])));
+                if (trim($this->pollQuestion) === '' || count($opts) < 2) {
+                    throw new \InvalidArgumentException('Pertanyaan dan minimal 2 opsi poll wajib diisi.');
+                }
+                $inboxService->sendSpecial($conversation, $user, 'poll', [
+                    'poll_question' => trim($this->pollQuestion),
+                    'poll_options' => $opts,
+                    'poll_selectable_count' => 1,
+                ], trim($this->pollQuestion));
+                $this->reset(['pollQuestion', 'pollOptions']);
+            } else {
+                return;
+            }
+
+            $this->specialPanel = '';
+            Notification::make()->title('Pesan masuk antrean kirim')->success()->send();
+        } catch (Throwable $e) {
+            Notification::make()->title('Gagal mengirim pesan')->body($e->getMessage())->danger()->send();
+        }
+    }
+
+    public function startForward(string $messageId): void
+    {
+        $this->cancelReply();
+        $this->cancelEdit();
+        $this->specialPanel = '';
+        $this->forwardingMessageId = $messageId;
+        $this->forwardTo = '';
+    }
+
+    public function cancelForward(): void
+    {
+        $this->forwardingMessageId = null;
+        $this->forwardTo = '';
+    }
+
+    public function submitForward(\App\Services\MessageDispatcher $dispatcher): void
+    {
+        $tenant = $this->getTenant();
+        if (! $tenant || ! $this->forwardingMessageId || trim($this->forwardTo) === '') {
+            Notification::make()->title('Isi nomor atau JID grup tujuan forward')->warning()->send();
+            return;
+        }
+
+        $msg = \App\Models\Message::query()
+            ->with('device.waNode')
+            ->where('tenant_id', $tenant->id)
+            ->find($this->forwardingMessageId);
+
+        if (! $msg || ! $msg->device) {
+            $this->cancelForward();
+            return;
+        }
+
+        try {
+            $meta = ['forward' => true];
+            $payload = [
+                'to' => trim($this->forwardTo),
+                'type' => $msg->type,
+                'text' => $msg->body,
+                'media_url' => $msg->media_url,
+                'source' => 'inbox',
+                'user_id' => auth()->id(),
+                'metadata' => $meta,
+            ];
+            $dispatcher->queueOutbound($msg->device, $payload);
+            $this->cancelForward();
+            Notification::make()->title('Pesan diteruskan ke antrean kirim')->success()->send();
+        } catch (Throwable $e) {
+            Notification::make()->title('Gagal meneruskan pesan')->body($e->getMessage())->danger()->send();
+        }
     }
 
     public function startEdit(string $messageId): void

@@ -41,8 +41,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /sessions/{id}/messages/{msgId}/react", s.handleReactMessage)
 	mux.HandleFunc("GET /sessions/{id}/groups", s.handleListGroups)
 	mux.HandleFunc("POST /sessions/{id}/groups", s.handleCreateGroup)
+	mux.HandleFunc("POST /sessions/{id}/groups/join", s.handleJoinGroup)
 	mux.HandleFunc("GET /sessions/{id}/groups/{jid}", s.handleGetGroupDetail)
 	mux.HandleFunc("PATCH /sessions/{id}/groups/{jid}", s.handleUpdateGroupInfo)
+	mux.HandleFunc("PATCH /sessions/{id}/groups/{jid}/settings", s.handleUpdateGroupSettings)
 	mux.HandleFunc("POST /sessions/{id}/groups/{jid}/participants", s.handleUpdateGroupParticipants)
 	mux.HandleFunc("GET /sessions/{id}/groups/{jid}/invite-link", s.handleGetGroupInviteLink)
 	mux.HandleFunc("POST /sessions/{id}/groups/{jid}/leave", s.handleLeaveGroup)
@@ -364,6 +366,49 @@ func (s *Server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusCreated, map[string]any{"success": true, "data": info})
+}
+
+func (s *Server) handleJoinGroup(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	var payload struct {
+		InviteLink string `json:"invite_link"`
+		Code       string `json:"code"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid json body"})
+		return
+	}
+
+	link := payload.InviteLink
+	if link == "" {
+		link = payload.Code
+	}
+	info, err := s.manager.JoinGroupByLink(r.Context(), id, link)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": info})
+}
+
+func (s *Server) handleUpdateGroupSettings(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	jid := r.PathValue("jid")
+
+	var settings session.GroupSettingsUpdate
+	if err := json.NewDecoder(r.Body).Decode(&settings); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid json body"})
+		return
+	}
+
+	if err := s.manager.UpdateGroupSettings(r.Context(), id, jid, settings); err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
 func (s *Server) handleGetGroupDetail(w http.ResponseWriter, r *http.Request) {

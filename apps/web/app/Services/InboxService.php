@@ -191,6 +191,44 @@ class InboxService
         ]);
     }
 
+    public function sendSpecial(
+        Conversation $conversation,
+        User $agent,
+        string $type,
+        array $metadata,
+        string $preview,
+    ): Message {
+        $device = $conversation->device;
+        if (! $device) {
+            throw new InvalidArgumentException('Perangkat WhatsApp untuk percakapan ini tidak ditemukan.');
+        }
+
+        $message = $this->dispatcher->queueOutbound($device, [
+            'to' => $conversation->phone_number,
+            'type' => $type,
+            'text' => $preview,
+            'source' => 'inbox',
+            'conversation_id' => $conversation->id,
+            'user_id' => $agent->id,
+            'metadata' => $metadata,
+            'options' => [
+                'typing' => (bool) $device->simulate_typing,
+            ],
+        ]);
+
+        $conversation->update([
+            'unread_count' => 0,
+            'assigned_user_id' => $conversation->assigned_user_id ?? $agent->id,
+            'status' => $conversation->status === 'resolved' ? 'open' : $conversation->status,
+            'resolved_at' => $conversation->status === 'resolved' ? null : $conversation->resolved_at,
+            'last_message_preview' => Str::limit($preview, 240),
+            'last_message_direction' => 'outbound',
+            'last_message_at' => now(),
+        ]);
+
+        return $message;
+    }
+
     public function revoke(Message $message, string $revokedBy = 'inbox'): void
     {
         $device = $message->device;

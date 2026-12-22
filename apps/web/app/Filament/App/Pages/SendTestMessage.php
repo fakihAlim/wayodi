@@ -47,6 +47,30 @@ class SendTestMessage extends Page
 
     public bool $simulateTyping = true;
 
+    public bool $linkPreview = false;
+
+    public bool $viewOnce = false;
+
+    public bool $asForward = false;
+
+    public string $latitude = '';
+
+    public string $longitude = '';
+
+    public string $locationName = '';
+
+    public string $locationAddress = '';
+
+    public string $contactName = '';
+
+    public string $contactPhone = '';
+
+    public string $pollQuestion = '';
+
+    public string $pollOptionsRaw = '';
+
+    public int $pollSelectableCount = 1;
+
     public function mount(): void
     {
         /** @var Tenant|null $tenant */
@@ -71,11 +95,14 @@ class SendTestMessage extends Page
     {
         $this->validate([
             'deviceId' => ['required', 'string'],
-            'recipient' => ['required', 'string', 'max:35'],
-            'messageType' => ['required', 'in:text,image,document,video,audio'],
+            'recipient' => ['required', 'string', 'max:80'],
+            'messageType' => ['required', 'in:text,image,document,video,audio,sticker,location,contact,poll'],
             'textBody' => ['nullable', 'string', 'max:10000'],
             'mediaUrl' => ['nullable', 'url', 'max:500'],
             'uploadedFile' => ['nullable', 'file', 'max:16384'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
+            'pollSelectableCount' => ['nullable', 'integer', 'min:1', 'max:12'],
         ]);
 
         /** @var Tenant|null $tenant */
@@ -94,25 +121,69 @@ class SendTestMessage extends Page
             return;
         }
 
-        if ($this->messageType !== 'text' && ! $this->uploadedFile && trim($this->mediaUrl) === '') {
+        if (in_array($this->messageType, ['image', 'document', 'video', 'audio', 'sticker'], true) && ! $this->uploadedFile && trim($this->mediaUrl) === '') {
             Notification::make()->title('Unggah file atau isi URL media terlebih dahulu')->warning()->send();
             return;
+        }
+
+        $metadata = [];
+        $textToSend = $this->textBody ?: null;
+
+        if ($this->messageType === 'location') {
+            if ($this->latitude === '' || $this->longitude === '') {
+                Notification::make()->title('Latitude dan Longitude wajib diisi')->warning()->send();
+                return;
+            }
+            $metadata['latitude'] = (float) $this->latitude;
+            $metadata['longitude'] = (float) $this->longitude;
+            $metadata['location_name'] = trim($this->locationName) ?: null;
+            $metadata['location_address'] = trim($this->locationAddress) ?: null;
+            $textToSend = trim($this->locationName) ?: "{$this->latitude}, {$this->longitude}";
+        } elseif ($this->messageType === 'contact') {
+            if (trim($this->contactName) === '' || trim($this->contactPhone) === '') {
+                Notification::make()->title('Nama dan nomor kontak wajib diisi')->warning()->send();
+                return;
+            }
+            $metadata['contact_name'] = trim($this->contactName);
+            $metadata['contact_phone'] = trim($this->contactPhone);
+            $textToSend = trim($this->contactName);
+        } elseif ($this->messageType === 'poll') {
+            $options = array_values(array_filter(array_map('trim', preg_split('/[\r\n;]+/', $this->pollOptionsRaw) ?: [])));
+            if (trim($this->pollQuestion) === '' || count($options) < 2) {
+                Notification::make()->title('Pertanyaan dan minimal 2 opsi poll wajib diisi')->warning()->send();
+                return;
+            }
+            $metadata['poll_question'] = trim($this->pollQuestion);
+            $metadata['poll_options'] = $options;
+            $metadata['poll_selectable_count'] = max(1, min(count($options), $this->pollSelectableCount));
+            $textToSend = trim($this->pollQuestion);
+        }
+
+        if ($this->asForward) {
+            $metadata['forward'] = true;
+        }
+        if ($this->messageType === 'text' && $this->linkPreview) {
+            $metadata['link_preview'] = true;
+        }
+        if (in_array($this->messageType, ['image', 'video'], true) && $this->viewOnce) {
+            $metadata['view_once'] = true;
         }
 
         try {
             $msg = $dispatcher->queueOutbound($device, [
                 'to' => $this->recipient,
                 'type' => $this->messageType,
-                'text' => $this->textBody ?: null,
+                'text' => $textToSend,
                 'media_url' => $this->mediaUrl ?: null,
                 'file' => $this->uploadedFile,
                 'source' => 'dashboard',
+                'metadata' => array_filter($metadata, fn ($v) => $v !== null) ?: null,
                 'options' => [
                     'typing' => $this->simulateTyping,
                 ],
             ]);
 
-            $this->reset(['textBody', 'mediaUrl', 'uploadedFile']);
+            $this->reset(['textBody', 'mediaUrl', 'uploadedFile', 'latitude', 'longitude', 'locationName', 'locationAddress', 'contactName', 'contactPhone', 'pollQuestion', 'pollOptionsRaw', 'viewOnce', 'asForward', 'linkPreview']);
 
             Notification::make()
                 ->title('Pesan berhasil masuk antrean kirim')

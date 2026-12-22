@@ -6,12 +6,16 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log"
 	"mime"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -63,6 +67,16 @@ type SendMessageRequest struct {
 	PollQuestion        string   `json:"poll_question,omitempty"`
 	PollOptions         []string `json:"poll_options,omitempty"`
 	PollSelectableCount int      `json:"poll_selectable_count,omitempty"`
+	Forward             bool     `json:"forward,omitempty"`
+	LinkPreview         bool     `json:"link_preview,omitempty"`
+	ViewOnce            bool     `json:"view_once,omitempty"`
+}
+
+type GroupSettingsUpdate struct {
+	Announce     *bool `json:"announce,omitempty"`
+	Locked       *bool `json:"locked,omitempty"`
+	ApprovalMode *bool `json:"approval_mode,omitempty"`
+	EphemeralSec *int  `json:"ephemeral_sec,omitempty"`
 }
 
 type GroupParticipantInfo struct {
@@ -487,13 +501,25 @@ func (m *Manager) SendMessage(ctx context.Context, deviceID string, req SendMess
 		if strings.TrimSpace(req.Text) == "" {
 			return SendMessageResult{}, errors.New("text content cannot be empty")
 		}
-		if ctxInfo != nil {
-			waMsg = &waE2E.Message{
-				ExtendedTextMessage: &waE2E.ExtendedTextMessage{
-					Text:        proto.String(req.Text),
-					ContextInfo: ctxInfo,
-				},
+		var previewURL, previewTitle, previewDesc string
+		if req.LinkPreview {
+			previewURL, previewTitle, previewDesc = m.fetchLinkPreview(ctx, req.Text)
+		}
+		if ctxInfo != nil || previewURL != "" {
+			extMsg := &waE2E.ExtendedTextMessage{
+				Text:        proto.String(req.Text),
+				ContextInfo: ctxInfo,
 			}
+			if previewURL != "" {
+				extMsg.MatchedText = proto.String(previewURL)
+				if previewTitle != "" {
+					extMsg.Title = proto.String(previewTitle)
+				}
+				if previewDesc != "" {
+					extMsg.Description = proto.String(previewDesc)
+				}
+			}
+			waMsg = &waE2E.Message{ExtendedTextMessage: extMsg}
 		} else {
 			waMsg = &waE2E.Message{
 				Conversation: proto.String(req.Text),
@@ -509,6 +535,19 @@ func (m *Manager) SendMessage(ctx context.Context, deviceID string, req SendMess
 			return SendMessageResult{}, err
 		}
 		attachContextInfo(waMsg, ctxInfo)
+		if req.ViewOnce && (msgType == "image" || msgType == "video") {
+			if waMsg.ImageMessage != nil {
+				waMsg.ImageMessage.ViewOnce = proto.Bool(true)
+			}
+			if waMsg.VideoMessage != nil {
+				waMsg.VideoMessage.ViewOnce = proto.Bool(true)
+			}
+			waMsg = &waE2E.Message{
+				ViewOnceMessageV2: &waE2E.FutureProofMessage{
+					Message: waMsg,
+				},
+			}
+		}
 	case "location":
 		if req.Latitude == 0 && req.Longitude == 0 {
 			return SendMessageResult{}, errors.New("latitude and longitude are required for location message")
@@ -977,6 +1016,80 @@ func (m *Manager) UpdateGroupInfo(ctx context.Context, deviceID, rawGroupJID, na
 	return nil
 }
 
+func (m *Manager) JoinGroupByLink(ctx context.Context, deviceID, linkOrCode string) (GroupDetailInfo, error) {
+	sess, err := m.getConnectedSession(deviceID)
+	if err != nil {
+		return GroupDetailInfo{}, err
+	}
+
+	code := strings.TrimSpace(linkOrCode)
+	if idx := strings.Index(code, "chat.whatsapp.com/"); idx >= 0 {
+		code = code[idx+len("chat.whatsapp.com/"):]
+	}
+	if qIdx := strings.IndexAny(code, "?#/"); qIdx >= 0 {
+		code = code[:qIdx]
+	}
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return GroupDetailInfo{}, errors.New("valid WhatsApp group invite link or code is required")
+	}
+
+	jCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	groupJID, err := sess.client.JoinGroupWithLink(jCtx, code)
+	if err != nil {
+		return GroupDetailInfo{}, fmt.Errorf("join group failed: %w", err)
+	}
+
+	detail, detailErr := m.GetGroupDetail(ctx, deviceID, groupJID.String())
+	if detailErr != nil {
+		return GroupDetailInfo{JID: groupJID.String()}, nil
+	}
+	return detail, nil
+}
+
+func (m *Manager) UpdateGroupSettings(ctx context.Context, deviceID, rawGroupJID string, settings GroupSettingsUpdate) error {
+	sess, err := m.getConnectedSession(deviceID)
+	if err != nil {
+		return err
+	}
+	groupJID, err := parseGroupJID(rawGroupJID)
+	if err != nil {
+		return err
+	}
+
+	sCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+
+	if settings.Announce != nil {
+		if err := sess.client.SetGroupAnnounce(sCtx, groupJID, *settings.Announce); err != nil {
+			return fmt.Errorf("set group announce failed: %w", err)
+		}
+	}
+	if settings.Locked != nil {
+		if err := sess.client.SetGroupLocked(sCtx, groupJID, *settings.Locked); err != nil {
+			return fmt.Errorf("set group locked failed: %w", err)
+		}
+	}
+	if settings.ApprovalMode != nil {
+		if err := sess.client.SetGroupJoinApprovalMode(sCtx, groupJID, *settings.ApprovalMode); err != nil {
+			return fmt.Errorf("set group approval mode failed: %w", err)
+		}
+	}
+	if settings.EphemeralSec != nil {
+		sec := *settings.EphemeralSec
+		if sec != 0 && sec != 86400 && sec != 604800 && sec != 7776000 {
+			return errors.New("ephemeral_sec must be 0, 86400 (24h), 604800 (7d), or 7776000 (90d)")
+		}
+		if err := sess.client.SetDisappearingTimer(sCtx, groupJID, time.Duration(sec)*time.Second, time.Now()); err != nil {
+			return fmt.Errorf("set disappearing timer failed: %w", err)
+		}
+	}
+
+	return nil
+}
+
 func (m *Manager) ResolveMediaFile(deviceID, mediaID string) (string, error) {
 	if !isSafeID(deviceID) {
 		return "", errors.New("invalid device id")
@@ -1308,6 +1421,9 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 				"receipt_at":    evt.Timestamp.Unix(),
 			})
 		}
+
+	case *events.HistorySync:
+		go m.processHistorySync(sess, evt)
 
 	case *events.Message:
 		// Ignore status broadcasts and newsletters.
@@ -1712,14 +1828,179 @@ func parseRecipientJID(raw string) (types.JID, string, error) {
 	return types.NewJID(clean, types.DefaultUserServer), clean, nil
 }
 
+func (m *Manager) processHistorySync(sess *ManagedSession, evt *events.HistorySync) {
+	if evt == nil || evt.Data == nil {
+		return
+	}
+
+	conversations := evt.Data.GetConversations()
+	totalEmitted := 0
+	for _, conv := range conversations {
+		if conv == nil {
+			continue
+		}
+		rawID := strings.TrimSpace(conv.GetID())
+		if rawID == "" {
+			continue
+		}
+		parsedChat, err := types.ParseJID(rawID)
+		if err != nil {
+			continue
+		}
+		if parsedChat.Server != types.DefaultUserServer && parsedChat.Server != types.HiddenUserServer && parsedChat.Server != types.GroupServer {
+			continue
+		}
+		isGroup := parsedChat.Server == types.GroupServer
+		convKey := rawID
+		if !isGroup {
+			altJID := types.EmptyJID
+			if conv.GetPnJID() != "" {
+				if parsedPN, pnErr := types.ParseJID(conv.GetPnJID()); pnErr == nil {
+					altJID = parsedPN
+				}
+			}
+			convKey = m.resolvePhoneFromJID(sess.client, parsedChat, altJID)
+		}
+		convName := strings.TrimSpace(conv.GetName())
+		if convName == "" {
+			convName = strings.TrimSpace(conv.GetDisplayName())
+		}
+
+		msgs := conv.GetMessages()
+		start := 0
+		if len(msgs) > 25 {
+			start = len(msgs) - 25
+		}
+		for _, hMsg := range msgs[start:] {
+			if hMsg == nil || hMsg.GetMessage() == nil || hMsg.GetMessage().GetKey() == nil {
+				continue
+			}
+			wMsg := hMsg.GetMessage()
+			key := wMsg.GetKey()
+			inner := unwrapMessage(wMsg.GetMessage())
+			msgType, textBody, mimeType, fileName, _ := extractInboundContent(inner)
+			if msgType == "" || msgType == "reaction" {
+				continue
+			}
+			isFromMe := key.GetFromMe()
+			senderPhone := convKey
+			if isGroup && key.GetParticipant() != "" {
+				if pJID, pErr := types.ParseJID(key.GetParticipant()); pErr == nil {
+					senderPhone = m.resolvePhoneFromJID(sess.client, pJID, types.EmptyJID)
+				}
+			}
+			ts := int64(wMsg.GetMessageTimestamp())
+			if ts <= 0 {
+				ts = time.Now().Unix()
+			}
+			payload := map[string]any{
+				"wa_message_id": key.GetID(),
+				"from":          convKey,
+				"sender_phone":  senderPhone,
+				"chat_jid":      rawID,
+				"is_from_me":    isFromMe,
+				"is_group":      isGroup,
+				"group_name":    convName,
+				"push_name":     convName,
+				"type":          msgType,
+				"text":          textBody,
+				"mime_type":     mimeType,
+				"filename":      fileName,
+				"received_at":   ts,
+				"is_history":    true,
+			}
+			if !isGroup {
+				delete(payload, "group_name")
+			}
+			m.notifier.Emit("message.received", sess.deviceID, payload)
+			totalEmitted++
+		}
+	}
+	if totalEmitted > 0 {
+		log.Printf("[session] history sync queued %d messages for device %s", totalEmitted, sess.deviceID)
+	}
+}
+
+var (
+	urlExtractRe   = regexp.MustCompile(`https?://[^\s<>"']+`)
+	htmlTitleRe    = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+	ogTitleRe      = regexp.MustCompile(`(?is)<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']`)
+	ogDescRe       = regexp.MustCompile(`(?is)<meta[^>]+(?:property=["']og:description["']|name=["']description["'])[^>]+content=["']([^"']+)["']`)
+)
+
+func (m *Manager) fetchLinkPreview(ctx context.Context, text string) (matchedURL, title, desc string) {
+	found := urlExtractRe.FindString(text)
+	if found == "" {
+		return "", "", ""
+	}
+	parsed, err := url.Parse(found)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", "", ""
+	}
+	host := parsed.Hostname()
+	if host == "" || strings.EqualFold(host, "localhost") {
+		return "", "", ""
+	}
+	if ips, lookupErr := net.LookupIP(host); lookupErr == nil {
+		for _, ip := range ips {
+			if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() {
+				return "", "", ""
+			}
+		}
+	}
+
+	pCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+
+	req, reqErr := http.NewRequestWithContext(pCtx, http.MethodGet, found, nil)
+	if reqErr != nil {
+		return found, "", ""
+	}
+	req.Header.Set("User-Agent", "WhatsApp/2.24")
+
+	resp, doErr := m.httpClient.Do(req)
+	if doErr != nil {
+		return found, "", ""
+	}
+	defer resp.Body.Close()
+
+	ct := strings.ToLower(resp.Header.Get("Content-Type"))
+	if !strings.Contains(ct, "text/html") {
+		return found, "", ""
+	}
+
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+	rawHTML := string(body)
+
+	if match := ogTitleRe.FindStringSubmatch(rawHTML); len(match) > 1 {
+		title = strings.TrimSpace(html.UnescapeString(match[1]))
+	} else if match := htmlTitleRe.FindStringSubmatch(rawHTML); len(match) > 1 {
+		title = strings.TrimSpace(html.UnescapeString(match[1]))
+	}
+	if match := ogDescRe.FindStringSubmatch(rawHTML); len(match) > 1 {
+		desc = strings.TrimSpace(html.UnescapeString(match[1]))
+	}
+	if len([]rune(title)) > 120 {
+		title = string([]rune(title)[:120])
+	}
+	if len([]rune(desc)) > 240 {
+		desc = string([]rune(desc)[:240])
+	}
+	return found, title, desc
+}
+
 func buildContextInfo(req SendMessageRequest, recipientJID types.JID) *waE2E.ContextInfo {
 	hasReply := strings.TrimSpace(req.ReplyMessageID) != ""
 	hasMentions := len(req.Mentions) > 0
-	if !hasReply && !hasMentions {
+	if !hasReply && !hasMentions && !req.Forward {
 		return nil
 	}
 
 	ci := &waE2E.ContextInfo{}
+	if req.Forward {
+		ci.IsForwarded = proto.Bool(true)
+		ci.ForwardingScore = proto.Uint32(1)
+	}
 	if hasReply {
 		ci.StanzaID = proto.String(strings.TrimSpace(req.ReplyMessageID))
 		participant := recipientJID.String()

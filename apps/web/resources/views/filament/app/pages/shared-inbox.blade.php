@@ -985,6 +985,7 @@
                                         @if ($msg->wa_message_id && ! $msg->is_revoked)
                                             <div class="wa-msg-actions">
                                                 <button type="button" wire:click="setReplyTo('{{ $msg->id }}')" class="wa-action-btn" title="Balas pesan">Balas</button>
+                                                <button type="button" wire:click="startForward('{{ $msg->id }}')" class="wa-action-btn" title="Teruskan pesan">Teruskan</button>
                                                 <button type="button" wire:click="reactToMessage('{{ $msg->id }}', '👍')" class="wa-action-btn" title="Reaksi Jempol">👍</button>
                                                 <button type="button" wire:click="reactToMessage('{{ $msg->id }}', '❤️')" class="wa-action-btn" title="Reaksi Hati">❤️</button>
                                                 @if ($isOutbound && $msg->type === 'text')
@@ -1033,7 +1034,29 @@
                         @endforelse
                     </div>
 
-                    @if ($editingMessageId)
+                    @if ($forwardingMessageId)
+                        <form wire:submit="submitForward" class="wa-composer">
+                            <div class="wa-reply-banner" style="border-left-color: #3b82f6;">
+                                <span><strong style="color: #2563eb;">Teruskan pesan</strong> ke nomor / JID grup</span>
+                                <button type="button" wire:click="cancelForward" class="wa-action-btn danger" style="font-size: 13px; font-weight: 700;">Batal</button>
+                            </div>
+                            <div class="wa-composer-row">
+                                <input
+                                    type="text"
+                                    wire:model="forwardTo"
+                                    class="wa-url-input"
+                                    placeholder="081234567890 atau 1203630xxxx@g.us"
+                                    required
+                                    style="padding: 10px 12px; font-size: 13px;"
+                                />
+                                <button type="submit" class="wa-send-btn" title="Teruskan sekarang">
+                                    <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
+                                        <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"></path>
+                                    </svg>
+                                </button>
+                            </div>
+                        </form>
+                    @elseif ($editingMessageId)
                         <form wire:submit="saveEdit" class="wa-composer">
                             <div class="wa-reply-banner" style="border-left-color: #f59e0b;">
                                 <span><strong style="color: #d97706;">Mengedit pesan terkirim</strong></span>
@@ -1056,6 +1079,39 @@
                         </form>
                     @else
                     <form wire:submit="sendReply" class="wa-composer">
+                        @if ($specialPanel !== '')
+                            <div style="padding: 10px; border-radius: 9px; background: var(--wa-bg-input); border: 1px solid var(--wa-border); display: flex; flex-direction: column; gap: 8px;">
+                                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700;">
+                                    <span>
+                                        @if ($specialPanel === 'location') Kirim Lokasi (GPS)
+                                        @elseif ($specialPanel === 'contact') Kirim Kontak (vCard)
+                                        @else Buat Polling
+                                        @endif
+                                    </span>
+                                    <button type="button" wire:click="toggleSpecialPanel('{{ $specialPanel }}')" class="wa-action-btn danger" style="font-weight: 700;">Tutup</button>
+                                </div>
+
+                                @if ($specialPanel === 'location')
+                                    <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;">
+                                        <input type="text" wire:model="locLat" class="wa-url-input" style="min-width: 0;" placeholder="Lat (-6.2088)" />
+                                        <input type="text" wire:model="locLng" class="wa-url-input" style="min-width: 0;" placeholder="Lng (106.8456)" />
+                                        <input type="text" wire:model="locName" class="wa-url-input" style="min-width: 0;" placeholder="Nama tempat" />
+                                    </div>
+                                @elseif ($specialPanel === 'contact')
+                                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+                                        <input type="text" wire:model="contactName" class="wa-url-input" style="min-width: 0;" placeholder="Nama kontak" />
+                                        <input type="text" wire:model="contactPhone" class="wa-url-input" style="min-width: 0;" placeholder="0812xxxx" />
+                                    </div>
+                                @elseif ($specialPanel === 'poll')
+                                    <input type="text" wire:model="pollQuestion" class="wa-url-input" placeholder="Pertanyaan polling..." />
+                                    <input type="text" wire:model="pollOptions" class="wa-url-input" placeholder="Opsi dipisah ; (cth: Ya; Tidak; Mungkin)" />
+                                @endif
+
+                                <div style="display: flex; justify-content: flex-end;">
+                                    <button type="button" wire:click="sendSpecialMessage" class="wa-chip active" style="padding: 5px 14px;">Kirim Sekarang</button>
+                                </div>
+                            </div>
+                        @endif
                         @if ($replyToWaId)
                             <div class="wa-reply-banner">
                                 <div style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
@@ -1093,6 +1149,9 @@
                         </div>
 
                         <div class="wa-composer-meta">
+                            <button type="button" wire:click="toggleSpecialPanel('location')" class="wa-chip {{ $specialPanel === 'location' ? 'active' : '' }}">Lokasi</button>
+                            <button type="button" wire:click="toggleSpecialPanel('contact')" class="wa-chip {{ $specialPanel === 'contact' ? 'active' : '' }}">Kontak</button>
+                            <button type="button" wire:click="toggleSpecialPanel('poll')" class="wa-chip {{ $specialPanel === 'poll' ? 'active' : '' }}">Poll</button>
                             @if ($attachment)
                                 <span style="display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 9999px; background: var(--wa-bg-input); border: 1px solid var(--wa-border);">
                                     <span>{{ method_exists($attachment, 'getClientOriginalName') ? $attachment->getClientOriginalName() : 'File terpilih' }}</span>

@@ -9,6 +9,7 @@ use App\Models\Conversation;
 use App\Models\Device;
 use App\Models\Message;
 use App\Models\WaNode;
+use App\Services\ChatwootService;
 use App\Services\PhoneNormalizer;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -241,6 +242,7 @@ class WaEngineEventController extends Controller
     {
         $rawFrom = trim((string) ($data['from'] ?? ''));
         $isFromMe = (bool) ($data['is_from_me'] ?? false);
+        $isHistory = (bool) ($data['is_history'] ?? false);
         $isGroup = (bool) ($data['is_group'] ?? false) || str_ends_with($rawFrom, '@g.us');
 
         if ($isGroup) {
@@ -388,16 +390,18 @@ class WaEngineEventController extends Controller
             ? ($groupName ?: $conversation->contact_name ?: $conversationKey)
             : ($isFromMe ? ($conversation->contact_name ?: $contact?->name) : ($data['push_name'] ?? $contact?->name ?? $conversation->contact_name));
 
+        $isNewer = $conversation->last_message_at === null || $receivedAt->greaterThanOrEqualTo($conversation->last_message_at);
+
         $conversation->forceFill([
             'is_group' => $isGroup,
             'contact_id' => $conversation->contact_id ?? $contact?->id,
             'contact_name' => $conversationName,
-            'status' => $isFromMe ? $conversation->status : 'open',
-            'resolved_at' => $isFromMe ? $conversation->resolved_at : null,
-            'unread_count' => $isFromMe ? $conversation->unread_count : ($conversation->unread_count + 1),
-            'last_message_preview' => Str::limit($isGroup && ! $isFromMe && $senderDisplayName ? "{$senderDisplayName}: {$previewText}" : $previewText, 240),
-            'last_message_direction' => $isFromMe ? 'outbound' : 'inbound',
-            'last_message_at' => $receivedAt,
+            'status' => ($isFromMe || $isHistory) ? $conversation->status : 'open',
+            'resolved_at' => ($isFromMe || $isHistory) ? $conversation->resolved_at : null,
+            'unread_count' => ($isFromMe || $isHistory) ? $conversation->unread_count : ($conversation->unread_count + 1),
+            'last_message_preview' => $isNewer ? Str::limit($isGroup && ! $isFromMe && $senderDisplayName ? "{$senderDisplayName}: {$previewText}" : $previewText, 240) : $conversation->last_message_preview,
+            'last_message_direction' => $isNewer ? ($isFromMe ? 'outbound' : 'inbound') : $conversation->last_message_direction,
+            'last_message_at' => $isNewer ? $receivedAt : $conversation->last_message_at,
         ])->save();
 
         $inboundMeta = [];
@@ -427,12 +431,16 @@ class WaEngineEventController extends Controller
             'wa_message_id' => $waMessageId ?: null,
             'metadata' => $inboundMeta,
             'status' => $isFromMe ? 'sent' : 'received',
-            'source' => $isFromMe ? 'phone' : 'inbound',
+            'source' => $isHistory ? 'history' : ($isFromMe ? 'phone' : 'inbound'),
             'sent_at' => $isFromMe ? $receivedAt : null,
             'created_at' => $receivedAt,
         ]);
 
-        if (! $isFromMe && $device->wantsWebhookEvent('message.received')) {
+        if (! $isHistory) {
+            app(ChatwootService::class)->mirrorMessage($device, $message, $conversationName);
+        }
+
+        if (! $isFromMe && ! $isHistory && $device->wantsWebhookEvent('message.received')) {
             DispatchWebhookJob::dispatch(
                 deviceId: $device->id,
                 event: 'message.received',
