@@ -975,25 +975,32 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 		}
 
 		isFromMe := evt.Info.IsFromMe
-		senderPhone := evt.Info.Sender.User
-		if evt.Info.SenderAlt.Server == types.DefaultUserServer && evt.Info.SenderAlt.User != "" {
-			senderPhone = evt.Info.SenderAlt.User
+		senderPhone := m.resolvePhoneFromJID(sess.client, evt.Info.Sender, evt.Info.SenderAlt)
+
+		// Unwrap DeviceSentMessage/Ephemeral/ViewOnce/DocumentWithCaption envelopes before inspecting.
+		rawChatJID := evt.Info.Chat
+		if dsm := evt.Message.GetDeviceSentMessage(); dsm != nil && dsm.GetDestinationJID() != "" {
+			if destJID, parseErr := types.ParseJID(dsm.GetDestinationJID()); parseErr == nil {
+				rawChatJID = destJID
+			}
 		}
+		isGroup := evt.Info.IsGroup || rawChatJID.Server == types.GroupServer
+		innerMsg := unwrapMessage(evt.Message)
 
 		// Anti-revoke and edit events via ProtocolMessage.
-		if pm := evt.Message.GetProtocolMessage(); pm != nil {
+		if pm := innerMsg.GetProtocolMessage(); pm != nil {
 			if pm.GetType() == waE2E.ProtocolMessage_REVOKE && pm.GetKey() != nil {
 				m.notifier.Emit("message.revoked", sess.deviceID, map[string]any{
 					"wa_message_id": pm.GetKey().GetID(),
-					"chat_jid":      evt.Info.Chat.String(),
-					"is_group":      evt.Info.IsGroup,
+					"chat_jid":      rawChatJID.String(),
+					"is_group":      isGroup,
 					"revoked_by":    senderPhone,
 					"revoked_at":    evt.Info.Timestamp.Unix(),
 				})
 				return
 			}
 			if pm.GetType() == waE2E.ProtocolMessage_MESSAGE_EDIT && pm.GetKey() != nil {
-				editedMsg := pm.GetEditedMessage()
+				editedMsg := unwrapMessage(pm.GetEditedMessage())
 				editedText := ""
 				if editedMsg != nil {
 					if t := editedMsg.GetConversation(); t != "" {
@@ -1004,8 +1011,8 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 				}
 				m.notifier.Emit("message.edited", sess.deviceID, map[string]any{
 					"wa_message_id": pm.GetKey().GetID(),
-					"chat_jid":      evt.Info.Chat.String(),
-					"is_group":      evt.Info.IsGroup,
+					"chat_jid":      rawChatJID.String(),
+					"is_group":      isGroup,
 					"edited_by":     senderPhone,
 					"text":          editedText,
 					"edited_at":     evt.Info.Timestamp.Unix(),
@@ -1014,7 +1021,7 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 			}
 		}
 
-		msgType, textBody, mimeType, fileName, downloadable := extractInboundContent(evt.Message)
+		msgType, textBody, mimeType, fileName, downloadable := extractInboundContent(innerMsg)
 		if msgType == "" {
 			return
 		}
@@ -1037,32 +1044,29 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 			}
 		}
 
-		chatUser := evt.Info.Chat.User
-		if evt.Info.RecipientAlt.Server == types.DefaultUserServer && evt.Info.RecipientAlt.User != "" {
-			chatUser = evt.Info.RecipientAlt.User
-		}
+		chatUser := m.resolvePhoneFromJID(sess.client, rawChatJID, evt.Info.RecipientAlt)
 
 		fromValue := senderPhone
-		if isFromMe && !evt.Info.IsGroup {
+		if isFromMe && !isGroup {
 			// For messages sent from our own phone/WhatsApp Web, group under the recipient chat.
 			fromValue = chatUser
 		}
 		groupName := ""
-		if evt.Info.IsGroup {
-			fromValue = evt.Info.Chat.String()
-			groupName = m.getCachedGroupName(sess.client, evt.Info.Chat)
+		if isGroup {
+			fromValue = rawChatJID.String()
+			groupName = m.getCachedGroupName(sess.client, rawChatJID)
 		}
 
-		quotedMessageID := extractQuotedMessageID(evt.Message)
+		quotedMessageID := extractQuotedMessageID(innerMsg)
 
 		payload := map[string]any{
 			"wa_message_id": string(evt.Info.ID),
 			"from":          fromValue,
 			"sender_phone":  senderPhone,
 			"sender_jid":    evt.Info.Sender.String(),
-			"chat_jid":      evt.Info.Chat.String(),
+			"chat_jid":      rawChatJID.String(),
 			"is_from_me":    isFromMe,
-			"is_group":      evt.Info.IsGroup,
+			"is_group":      isGroup,
 			"group_name":    groupName,
 			"push_name":     evt.Info.PushName,
 			"type":          msgType,
@@ -1384,9 +1388,29 @@ func attachContextInfo(msg *waE2E.Message, ci *waE2E.ContextInfo) {
 	}
 }
 
+func (m *Manager) resolvePhoneFromJID(cli *whatsmeow.Client, jid, alt types.JID) string {
+	if alt.Server == types.DefaultUserServer && alt.User != "" {
+		return alt.User
+	}
+	if jid.Server == types.DefaultUserServer && jid.User != "" {
+		return jid.User
+	}
+	if jid.Server == types.HiddenUserServer && cli != nil && cli.Store != nil && cli.Store.LIDs != nil {
+		lidCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		pn, err := cli.Store.LIDs.GetPNForLID(lidCtx, jid)
+		cancel()
+		if err == nil && pn.Server == types.DefaultUserServer && pn.User != "" {
+			return pn.User
+		}
+	}
+	return jid.User
+}
+
 func unwrapMessage(msg *waE2E.Message) *waE2E.Message {
-	for i := 0; i < 4 && msg != nil; i++ {
+	for i := 0; i < 6 && msg != nil; i++ {
 		switch {
+		case msg.GetDeviceSentMessage().GetMessage() != nil:
+			msg = msg.GetDeviceSentMessage().GetMessage()
 		case msg.GetEphemeralMessage().GetMessage() != nil:
 			msg = msg.GetEphemeralMessage().GetMessage()
 		case msg.GetViewOnceMessage().GetMessage() != nil:
@@ -1397,6 +1421,8 @@ func unwrapMessage(msg *waE2E.Message) *waE2E.Message {
 			msg = msg.GetViewOnceMessageV2Extension().GetMessage()
 		case msg.GetDocumentWithCaptionMessage().GetMessage() != nil:
 			msg = msg.GetDocumentWithCaptionMessage().GetMessage()
+		case msg.GetEditedMessage().GetMessage() != nil:
+			msg = msg.GetEditedMessage().GetMessage()
 		default:
 			return msg
 		}
