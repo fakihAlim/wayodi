@@ -307,21 +307,35 @@ class WaEngineEventController extends Controller
             }
             return;
         }
-        $mimeType = ! empty($data['mime_type']) ? (string) $data['mime_type'] : null;
+        $mimeType = ! empty($data['mime_type']) ? strtolower(trim(explode(';', (string) $data['mime_type'])[0])) : null;
         $filename = ! empty($data['filename']) ? basename((string) $data['filename']) : null;
         $mediaDisk = null;
         $mediaPath = null;
 
         if (! empty($data['media_base64']) && is_string($data['media_base64'])) {
-            $decoded = base64_decode($data['media_base64'], true);
+            $rawBase64 = $data['media_base64'];
+            if (str_contains($rawBase64, ',')) {
+                $rawBase64 = substr($rawBase64, strpos($rawBase64, ',') + 1);
+            }
+            $decoded = base64_decode($rawBase64, true);
             if ($decoded !== false && $decoded !== '') {
+                if (($mimeType === null || $mimeType === '' || $mimeType === 'application/octet-stream') && class_exists(\finfo::class)) {
+                    $finfo = new \finfo(FILEINFO_MIME_TYPE);
+                    $sniffed = $finfo->buffer($decoded);
+                    if (is_string($sniffed) && $sniffed !== '') {
+                        $mimeType = strtolower($sniffed);
+                    }
+                }
                 $ext = match (true) {
                     $filename !== null && pathinfo($filename, PATHINFO_EXTENSION) !== '' => strtolower(pathinfo($filename, PATHINFO_EXTENSION)),
                     $msgType === 'sticker' => 'webp',
                     $mimeType === 'image/png' => 'png',
-                    $mimeType === 'image/jpeg' => 'jpg',
+                    $mimeType === 'image/jpeg', $mimeType === 'image/jpg' => 'jpg',
                     $mimeType === 'image/webp' => 'webp',
                     $mimeType === 'image/gif' => 'gif',
+                    $mimeType === 'video/mp4' => 'mp4',
+                    $mimeType === 'audio/ogg', $mimeType === 'audio/opus' => 'ogg',
+                    $mimeType === 'audio/mpeg' => 'mp3',
                     $mimeType === 'application/pdf' => 'pdf',
                     default => 'bin',
                 };
@@ -329,7 +343,14 @@ class WaEngineEventController extends Controller
                 $mediaPath = 'wa-inbound/' . now()->format('Y-m-d') . '/' . Str::ulid() . '.' . $ext;
                 Storage::disk($mediaDisk)->put($mediaPath, $decoded);
                 if (! $filename) {
-                    $filename = ($msgType === 'sticker' ? 'sticker' : 'media') . '.' . $ext;
+                    $prefix = match ($msgType) {
+                        'sticker' => 'sticker',
+                        'image' => 'image',
+                        'video' => 'video',
+                        'audio' => 'audio',
+                        default => 'media',
+                    };
+                    $filename = $prefix . '.' . $ext;
                 }
             }
         }

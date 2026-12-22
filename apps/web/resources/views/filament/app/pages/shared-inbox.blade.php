@@ -89,7 +89,9 @@
                 {{-- Right Pane: Active Chat Thread --}}
                 <div style="display: flex; flex-direction: column; min-height: 0;">
                     @if ($this->selectedConversation)
-                        @php($active = $this->selectedConversation)
+                        @php
+                            $active = $this->selectedConversation;
+                        @endphp
                         <div style="padding: 0.875rem 1.125rem; border-bottom: 1px solid rgba(128, 128, 128, 0.22); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem;">
                             <div>
                                 <div style="font-size: 0.9375rem; font-weight: 700;">
@@ -139,9 +141,15 @@
                                     ->get();
                             @endphp
                             @forelse ($threadMessages as $msg)
-                                @php($isOutbound = $msg->direction === 'outbound')
-                                @php($mediaUrl = $msg->getMediaPreviewUrl())
-                                @php($isSticker = $msg->isSticker() && $mediaUrl)
+                                @php
+                                    $isOutbound = $msg->direction === 'outbound';
+                                    $mediaUrl = $msg->getMediaPreviewUrl();
+                                    $isSticker = $msg->isSticker() && $mediaUrl;
+                                    $meta = is_array($msg->metadata) ? $msg->metadata : [];
+                                    $reactionValues = (! empty($meta['reactions']) && is_array($meta['reactions']))
+                                        ? array_filter($meta['reactions'], fn ($v) => is_string($v) && $v !== '')
+                                        : [];
+                                @endphp
                                 <div style="display: flex; {{ $isOutbound ? 'justify-content: flex-end;' : 'justify-content: flex-start;' }}">
                                     <div style="max-width: 72%; {{ $isSticker ? 'padding: 0.25rem; background: transparent;' : 'padding: 0.625rem 0.875rem; border-radius: 0.75rem; font-size: 0.8125rem; line-height: 1.45;' . ($isOutbound ? ' background: #059669; color: #ffffff;' : ' background: rgba(128, 128, 128, 0.14); color: inherit; border: 1px solid rgba(128, 128, 128, 0.22);') }} {{ $msg->is_revoked ? 'border: 1px dashed #dc2626;' : '' }}">
                                         @if ($isOutbound && $msg->user)
@@ -165,16 +173,22 @@
                                                 <img
                                                     src="{{ $mediaUrl }}"
                                                     alt="Sticker"
+                                                    loading="lazy"
+                                                    onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';"
                                                     style="max-width: 140px; max-height: 140px; object-fit: contain; display: block;"
                                                 />
+                                                <span style="display: none; font-size: 0.75rem; font-style: italic; opacity: 0.75;">[Sticker tidak tersedia]</span>
                                             </a>
                                         @elseif ($mediaUrl && $msg->isImage())
                                             <a href="{{ $mediaUrl }}" target="_blank" rel="noopener noreferrer" style="display: block; margin-bottom: 6px;">
                                                 <img
                                                     src="{{ $mediaUrl }}"
                                                     alt="{{ $msg->media_filename ?: 'Gambar' }}"
+                                                    loading="lazy"
+                                                    onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';"
                                                     style="max-height: 240px; max-width: 100%; border-radius: 8px; object-fit: cover; display: block;"
                                                 />
+                                                <span style="display: none; font-size: 0.75rem; font-style: italic; opacity: 0.75;">[Gambar tidak tersedia]</span>
                                             </a>
                                         @elseif ($mediaUrl)
                                             <a href="{{ $mediaUrl }}" target="_blank" rel="noopener noreferrer" style="display: block; margin-bottom: 6px; font-size: 0.75rem; text-decoration: underline; color: inherit;">
@@ -190,14 +204,13 @@
                                             <div style="white-space: pre-wrap; word-break: break-word;">{{ $msg->body }}</div>
                                         @endif
 
-                                        @php($meta = is_array($msg->metadata) ? $msg->metadata : [])
                                         @if (! empty($meta['edited']))
                                             <div style="font-size: 0.625rem; font-style: italic; opacity: 0.72; margin-top: 2px;">(diedit)</div>
                                         @endif
 
-                                        @if (! empty($meta['reactions']) && is_array($meta['reactions']))
+                                        @if ($reactionValues !== [])
                                             <div style="display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px;">
-                                                @foreach (array_count_values($meta['reactions']) as $emoji => $count)
+                                                @foreach (array_count_values($reactionValues) as $emoji => $count)
                                                     <span style="font-size: 0.6875rem; padding: 1px 6px; border-radius: 9999px; background: rgba(0, 0, 0, 0.22);">{{ $emoji }}{{ $count > 1 ? ' ' . $count : '' }}</span>
                                                 @endforeach
                                             </div>

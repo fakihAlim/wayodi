@@ -29,15 +29,38 @@ class MessageMediaController extends Controller
                 abort(404, 'Berkas media tidak ditemukan atau sudah dihapus.');
             }
 
-            $headers = [];
-            if (! empty($message->media_mime)) {
-                $headers['Content-Type'] = $message->media_mime;
+            $detectedMime = strtolower(trim(explode(';', (string) ($message->media_mime ?? ''))[0]));
+            if ($detectedMime === '' || $detectedMime === 'application/octet-stream') {
+                $probed = Storage::disk($disk)->mimeType($message->media_path);
+                if (is_string($probed) && $probed !== '') {
+                    $detectedMime = strtolower($probed);
+                }
+            }
+
+            $headers = [
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'private, max-age=86400',
+            ];
+            if ($detectedMime !== '') {
+                $headers['Content-Type'] = $detectedMime;
+            }
+
+            $isInlineMedia = $message->isImage()
+                || str_starts_with($detectedMime, 'image/')
+                || str_starts_with($detectedMime, 'video/')
+                || str_starts_with($detectedMime, 'audio/')
+                || $detectedMime === 'application/pdf';
+
+            $filename = $message->media_filename ?: basename($message->media_path);
+            if ($isInlineMedia) {
+                $headers['Content-Disposition'] = 'inline; filename="' . addslashes($filename) . '"';
             }
 
             return Storage::disk($disk)->response(
                 $message->media_path,
-                $message->media_filename ?: basename($message->media_path),
+                $filename,
                 $headers,
+                $isInlineMedia ? 'inline' : 'attachment',
             );
         }
 

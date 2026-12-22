@@ -1384,7 +1384,28 @@ func attachContextInfo(msg *waE2E.Message, ci *waE2E.ContextInfo) {
 	}
 }
 
+func unwrapMessage(msg *waE2E.Message) *waE2E.Message {
+	for i := 0; i < 4 && msg != nil; i++ {
+		switch {
+		case msg.GetEphemeralMessage().GetMessage() != nil:
+			msg = msg.GetEphemeralMessage().GetMessage()
+		case msg.GetViewOnceMessage().GetMessage() != nil:
+			msg = msg.GetViewOnceMessage().GetMessage()
+		case msg.GetViewOnceMessageV2().GetMessage() != nil:
+			msg = msg.GetViewOnceMessageV2().GetMessage()
+		case msg.GetViewOnceMessageV2Extension().GetMessage() != nil:
+			msg = msg.GetViewOnceMessageV2Extension().GetMessage()
+		case msg.GetDocumentWithCaptionMessage().GetMessage() != nil:
+			msg = msg.GetDocumentWithCaptionMessage().GetMessage()
+		default:
+			return msg
+		}
+	}
+	return msg
+}
+
 func extractQuotedMessageID(msg *waE2E.Message) string {
+	msg = unwrapMessage(msg)
 	if msg == nil {
 		return ""
 	}
@@ -1453,6 +1474,7 @@ func mapReceiptType(rt types.ReceiptType) string {
 }
 
 func extractInboundContent(msg *waE2E.Message) (msgType, body, mimeType, fileName string, downloadable whatsmeow.DownloadableMessage) {
+	msg = unwrapMessage(msg)
 	if msg == nil {
 		return "", "", "", "", nil
 	}
