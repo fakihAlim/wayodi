@@ -20,7 +20,7 @@
                         Perangkat Pengirim WhatsApp <span style="color: #ef4444;">*</span>
                     </label>
                     <x-filament::input.wrapper>
-                        <x-filament::input.select wire:model="deviceId" required>
+                        <x-filament::input.select wire:model.live="deviceId" required>
                             <option value="">-- Pilih Perangkat Pengirim --</option>
                             @foreach ($this->devices as $dev)
                                 <option value="{{ $dev->id }}">
@@ -47,6 +47,23 @@
                         </label>
                     </div>
                 </div>
+
+                <!-- Tambah Grup WhatsApp Cepat -->
+                @if (! empty($this->groups))
+                    <div style="grid-column: 1 / -1;">
+                        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
+                            Tambahkan Grup WhatsApp Aktif (Opsional)
+                        </label>
+                        <x-filament::input.wrapper>
+                            <x-filament::input.select wire:change="addGroupRecipient($event.target.value); $event.target.value = '';">
+                                <option value="">-- Pilih Grup untuk Ditambahkan ke Daftar Tujuan --</option>
+                                @foreach ($this->groups as $g)
+                                    <option value="{{ $g['jid'] ?? '' }}">{{ $g['name'] ?? ($g['jid'] ?? '-') }} ({{ $g['participant_count'] ?? 0 }} anggota)</option>
+                                @endforeach
+                            </x-filament::input.select>
+                        </x-filament::input.wrapper>
+                    </div>
+                @endif
 
                 <!-- Input Nomor Textarea / CSV (FULL WIDTH) -->
                 <div style="grid-column: 1 / -1;">

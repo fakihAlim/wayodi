@@ -49,6 +49,10 @@ class SharedInbox extends Page
 
     public ?string $replyToPreview = null;
 
+    public ?string $editingMessageId = null;
+
+    public string $editingText = '';
+
     public function mount(): void
     {
         $first = $this->getConversationsProperty()->first();
@@ -74,7 +78,67 @@ class SharedInbox extends Page
 
         $this->selectedConversationId = $conversation->id;
         $this->cancelReply();
+        $this->cancelEdit();
         app(InboxService::class)->markAsRead($conversation);
+    }
+
+    public function startEdit(string $messageId): void
+    {
+        $tenant = $this->getTenant();
+        if (! $tenant) {
+            return;
+        }
+
+        $msg = \App\Models\Message::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('direction', 'outbound')
+            ->find($messageId);
+
+        if (! $msg || empty($msg->wa_message_id) || $msg->type !== 'text') {
+            Notification::make()->title('Hanya pesan teks terkirim yang bisa diedit')->warning()->send();
+            return;
+        }
+
+        $this->cancelReply();
+        $this->editingMessageId = $msg->id;
+        $this->editingText = (string) ($msg->body ?? '');
+    }
+
+    public function cancelEdit(): void
+    {
+        $this->editingMessageId = null;
+        $this->editingText = '';
+    }
+
+    public function saveEdit(InboxService $inboxService): void
+    {
+        $tenant = $this->getTenant();
+        if (! $tenant || ! $this->editingMessageId) {
+            return;
+        }
+
+        $msg = \App\Models\Message::query()
+            ->with('device.waNode')
+            ->where('tenant_id', $tenant->id)
+            ->where('direction', 'outbound')
+            ->find($this->editingMessageId);
+
+        if (! $msg) {
+            $this->cancelEdit();
+            return;
+        }
+
+        try {
+            $inboxService->edit($msg, $this->editingText);
+            $this->cancelEdit();
+            Notification::make()->title('Pesan berhasil diperbarui')->success()->send();
+        } catch (Throwable $e) {
+            Notification::make()
+                ->title('Gagal mengedit pesan')
+                ->body($e->getMessage())
+                ->danger()
+                ->send();
+        }
     }
 
     public function setReplyTo(string $messageId): void

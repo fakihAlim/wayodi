@@ -400,12 +400,15 @@ class WaEngineEventController extends Controller
             'last_message_at' => $receivedAt,
         ])->save();
 
-        $inboundMeta = null;
+        $inboundMeta = [];
         if (! empty($data['quoted_message_id'])) {
-            $inboundMeta = [
-                'quoted_message_id' => (string) $data['quoted_message_id'],
-            ];
+            $inboundMeta['quoted_message_id'] = (string) $data['quoted_message_id'];
         }
+        if (! empty($data['media_id'])) {
+            $inboundMeta['media_node_id'] = (string) $data['media_id'];
+            $inboundMeta['media_size'] = isset($data['media_size']) ? (int) $data['media_size'] : null;
+        }
+        $inboundMeta = $inboundMeta !== [] ? $inboundMeta : null;
 
         $message = Message::query()->create([
             'tenant_id' => $device->tenant_id,

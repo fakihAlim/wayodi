@@ -29,7 +29,7 @@ func main() {
 	log.Printf("[wa-engine] starting node=%s listen=%s sessions_dir=%s", cfg.NodeID, cfg.ListenAddr, cfg.SessionsDir)
 
 	notifier := webhook.NewNotifier(cfg.LaravelCallbackURL, cfg.NodeID, cfg.InternalSecret)
-	manager, err := session.NewManager(cfg.SessionsDir, cfg.LogLevel, cfg.MaxMediaBytes, notifier)
+	manager, err := session.NewManager(cfg.SessionsDir, cfg.MediaDir, cfg.LogLevel, cfg.MaxMediaBytes, notifier)
 	if err != nil {
 		log.Fatalf("[wa-engine] failed to initialize session manager: %v", err)
 	}

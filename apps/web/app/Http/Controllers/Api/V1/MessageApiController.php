@@ -84,8 +84,8 @@ class MessageApiController extends Controller
         $maxUploadKb = (int) config('wagateway.max_upload_kb', 16384);
 
         $validated = $request->validate([
-            'to' => ['required', 'string', 'max:40'],
-            'type' => ['nullable', 'string', Rule::in(['text', 'image', 'document', 'video', 'audio'])],
+            'to' => ['required', 'string', 'max:80'],
+            'type' => ['nullable', 'string', Rule::in(['text', 'image', 'document', 'video', 'audio', 'sticker', 'location', 'contact', 'poll'])],
             'text' => ['nullable', 'string', 'max:10000'],
             'media_url' => ['nullable', 'url', 'max:500'],
             'file' => ['nullable', 'file', "max:{$maxUploadKb}"],
@@ -98,6 +98,17 @@ class MessageApiController extends Controller
             'reply_text' => ['nullable', 'string', 'max:2000'],
             'mentions' => ['nullable', 'array'],
             'mentions.*' => ['string', 'max:80'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
+            'location_name' => ['nullable', 'string', 'max:200'],
+            'location_address' => ['nullable', 'string', 'max:500'],
+            'contact_name' => ['nullable', 'string', 'max:120'],
+            'contact_phone' => ['nullable', 'string', 'max:40'],
+            'vcard' => ['nullable', 'string', 'max:4000'],
+            'poll_question' => ['nullable', 'string', 'max:255'],
+            'poll_options' => ['nullable', 'array', 'min:2', 'max:12'],
+            'poll_options.*' => ['string', 'max:100'],
+            'poll_selectable_count' => ['nullable', 'integer', 'min:1', 'max:12'],
             'metadata' => ['nullable', 'array'],
         ]);
 
@@ -112,12 +123,42 @@ class MessageApiController extends Controller
             ], 422);
         }
 
-        if ($effectiveType !== 'text' && ! $request->hasFile('file') && empty($validated['media_url'])) {
+        if (in_array($effectiveType, ['image', 'document', 'video', 'audio', 'sticker'], true) && ! $request->hasFile('file') && empty($validated['media_url'])) {
             return response()->json([
                 'success' => false,
                 'error' => [
                     'code' => 'VALIDATION_ERROR',
-                    'message' => 'Field media_url atau file wajib disertakan untuk pengiriman media/dokumen.',
+                    'message' => 'Field media_url atau file wajib disertakan untuk pengiriman media/dokumen/stiker.',
+                ],
+            ], 422);
+        }
+
+        if ($effectiveType === 'location' && (! isset($validated['latitude']) || ! isset($validated['longitude']))) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'VALIDATION_ERROR',
+                    'message' => 'Field latitude dan longitude wajib diisi untuk pesan lokasi.',
+                ],
+            ], 422);
+        }
+
+        if ($effectiveType === 'contact' && empty($validated['vcard']) && (empty($validated['contact_name']) || empty($validated['contact_phone']))) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'VALIDATION_ERROR',
+                    'message' => 'Field contact_name + contact_phone (atau vcard) wajib diisi untuk pesan kontak.',
+                ],
+            ], 422);
+        }
+
+        if ($effectiveType === 'poll' && (empty($validated['poll_question']) && empty($validated['text']) || count($validated['poll_options'] ?? []) < 2)) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'VALIDATION_ERROR',
+                    'message' => 'Field poll_question dan minimal 2 poll_options wajib diisi untuk pesan polling.',
                 ],
             ], 422);
         }
@@ -134,6 +175,11 @@ class MessageApiController extends Controller
         }
         if (! empty($validated['mentions'])) {
             $metadata['mentions'] = array_values($validated['mentions']);
+        }
+        foreach (['latitude', 'longitude', 'location_name', 'location_address', 'contact_name', 'contact_phone', 'vcard', 'poll_question', 'poll_options', 'poll_selectable_count'] as $extraKey) {
+            if (array_key_exists($extraKey, $validated) && $validated[$extraKey] !== null) {
+                $metadata[$extraKey] = $validated[$extraKey];
+            }
         }
 
         try {

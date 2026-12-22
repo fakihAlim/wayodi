@@ -987,6 +987,9 @@
                                                 <button type="button" wire:click="setReplyTo('{{ $msg->id }}')" class="wa-action-btn" title="Balas pesan">Balas</button>
                                                 <button type="button" wire:click="reactToMessage('{{ $msg->id }}', '👍')" class="wa-action-btn" title="Reaksi Jempol">👍</button>
                                                 <button type="button" wire:click="reactToMessage('{{ $msg->id }}', '❤️')" class="wa-action-btn" title="Reaksi Hati">❤️</button>
+                                                @if ($isOutbound && $msg->type === 'text')
+                                                    <button type="button" wire:click="startEdit('{{ $msg->id }}')" class="wa-action-btn" title="Edit pesan">Edit</button>
+                                                @endif
                                                 @if ($isOutbound)
                                                     <button type="button" wire:click="revokeMessage('{{ $msg->id }}')" class="wa-action-btn danger" title="Hapus untuk semua">Hapus</button>
                                                 @endif
@@ -1030,6 +1033,28 @@
                         @endforelse
                     </div>
 
+                    @if ($editingMessageId)
+                        <form wire:submit="saveEdit" class="wa-composer">
+                            <div class="wa-reply-banner" style="border-left-color: #f59e0b;">
+                                <span><strong style="color: #d97706;">Mengedit pesan terkirim</strong></span>
+                                <button type="button" wire:click="cancelEdit" class="wa-action-btn danger" style="font-size: 13px; font-weight: 700;">Batal</button>
+                            </div>
+                            <div class="wa-composer-row">
+                                <textarea
+                                    wire:model="editingText"
+                                    rows="2"
+                                    class="wa-textarea"
+                                    placeholder="Tulis teks revisi..."
+                                    required
+                                ></textarea>
+                                <button type="submit" class="wa-send-btn" title="Simpan edit">
+                                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                        <polyline points="20 6 9 17 4 12"></polyline>
+                                    </svg>
+                                </button>
+                            </div>
+                        </form>
+                    @else
                     <form wire:submit="sendReply" class="wa-composer">
                         @if ($replyToWaId)
                             <div class="wa-reply-banner">
@@ -1085,6 +1110,7 @@
                             @enderror
                         </div>
                     </form>
+                    @endif
                 @else
                     <div class="wa-empty">
                         <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="var(--wa-accent)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.7;">

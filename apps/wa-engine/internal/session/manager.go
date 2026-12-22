@@ -40,19 +40,47 @@ type SessionSnapshot struct {
 }
 
 type SendMessageRequest struct {
-	To                string   `json:"to"`
-	Type              string   `json:"type"`
-	Text              string   `json:"text"`
-	MediaURL          string   `json:"media_url"`
-	MediaBase64       string   `json:"media_base64"`
-	Filename          string   `json:"filename"`
-	MimeType          string   `json:"mime_type"`
-	Typing            bool     `json:"typing"`
-	TypingDurationSec int      `json:"typing_duration_sec"`
-	ReplyMessageID    string   `json:"reply_message_id,omitempty"`
-	ReplySender       string   `json:"reply_sender,omitempty"`
-	ReplyText         string   `json:"reply_text,omitempty"`
-	Mentions          []string `json:"mentions,omitempty"`
+	To                  string   `json:"to"`
+	Type                string   `json:"type"`
+	Text                string   `json:"text"`
+	MediaURL            string   `json:"media_url"`
+	MediaBase64         string   `json:"media_base64"`
+	Filename            string   `json:"filename"`
+	MimeType            string   `json:"mime_type"`
+	Typing              bool     `json:"typing"`
+	TypingDurationSec   int      `json:"typing_duration_sec"`
+	ReplyMessageID      string   `json:"reply_message_id,omitempty"`
+	ReplySender         string   `json:"reply_sender,omitempty"`
+	ReplyText           string   `json:"reply_text,omitempty"`
+	Mentions            []string `json:"mentions,omitempty"`
+	Latitude            float64  `json:"latitude,omitempty"`
+	Longitude           float64  `json:"longitude,omitempty"`
+	LocationName        string   `json:"location_name,omitempty"`
+	LocationAddress     string   `json:"location_address,omitempty"`
+	ContactName         string   `json:"contact_name,omitempty"`
+	ContactPhone        string   `json:"contact_phone,omitempty"`
+	VCard               string   `json:"vcard,omitempty"`
+	PollQuestion        string   `json:"poll_question,omitempty"`
+	PollOptions         []string `json:"poll_options,omitempty"`
+	PollSelectableCount int      `json:"poll_selectable_count,omitempty"`
+}
+
+type GroupParticipantInfo struct {
+	JID          string `json:"jid"`
+	Phone        string `json:"phone,omitempty"`
+	IsAdmin      bool   `json:"is_admin"`
+	IsSuperAdmin bool   `json:"is_super_admin"`
+}
+
+type GroupDetailInfo struct {
+	JID              string                 `json:"jid"`
+	Name             string                 `json:"name"`
+	Topic            string                 `json:"topic,omitempty"`
+	OwnerJID         string                 `json:"owner_jid,omitempty"`
+	IsAnnounce       bool                   `json:"is_announce"`
+	IsLocked         bool                   `json:"is_locked"`
+	ParticipantCount int                    `json:"participant_count"`
+	Participants     []GroupParticipantInfo `json:"participants"`
 }
 
 type GroupInfo struct {
@@ -110,6 +138,7 @@ type ManagedSession struct {
 type Manager struct {
 	mu            sync.RWMutex
 	sessionsDir   string
+	mediaDir      string
 	logLevel      string
 	maxMediaBytes int64
 	notifier      *webhook.Notifier
@@ -121,13 +150,20 @@ type Manager struct {
 	avatarCache   map[string]cachedAvatar
 }
 
-func NewManager(sessionsDir, logLevel string, maxMediaBytes int64, notifier *webhook.Notifier) (*Manager, error) {
+func NewManager(sessionsDir, mediaDir, logLevel string, maxMediaBytes int64, notifier *webhook.Notifier) (*Manager, error) {
 	if err := os.MkdirAll(sessionsDir, 0700); err != nil {
 		return nil, fmt.Errorf("create sessions dir: %w", err)
+	}
+	if mediaDir == "" {
+		mediaDir = "./storage/media"
+	}
+	if err := os.MkdirAll(mediaDir, 0700); err != nil {
+		return nil, fmt.Errorf("create media dir: %w", err)
 	}
 
 	return &Manager{
 		sessionsDir:   sessionsDir,
+		mediaDir:      mediaDir,
 		logLevel:      logLevel,
 		maxMediaBytes: maxMediaBytes,
 		notifier:      notifier,
@@ -463,7 +499,7 @@ func (m *Manager) SendMessage(ctx context.Context, deviceID string, req SendMess
 				Conversation: proto.String(req.Text),
 			}
 		}
-	case "image", "video", "audio", "document":
+	case "image", "video", "audio", "document", "sticker":
 		rawBytes, detectedMime, filename, mediaErr := m.resolveMedia(ctx, req)
 		if mediaErr != nil {
 			return SendMessageResult{}, mediaErr
@@ -473,6 +509,64 @@ func (m *Manager) SendMessage(ctx context.Context, deviceID string, req SendMess
 			return SendMessageResult{}, err
 		}
 		attachContextInfo(waMsg, ctxInfo)
+	case "location":
+		if req.Latitude == 0 && req.Longitude == 0 {
+			return SendMessageResult{}, errors.New("latitude and longitude are required for location message")
+		}
+		locMsg := &waE2E.LocationMessage{
+			DegreesLatitude:  proto.Float64(req.Latitude),
+			DegreesLongitude: proto.Float64(req.Longitude),
+			ContextInfo:      ctxInfo,
+		}
+		if strings.TrimSpace(req.LocationName) != "" {
+			locMsg.Name = proto.String(strings.TrimSpace(req.LocationName))
+		}
+		if strings.TrimSpace(req.LocationAddress) != "" {
+			locMsg.Address = proto.String(strings.TrimSpace(req.LocationAddress))
+		}
+		waMsg = &waE2E.Message{LocationMessage: locMsg}
+	case "contact":
+		displayName := strings.TrimSpace(req.ContactName)
+		vcard := strings.TrimSpace(req.VCard)
+		if vcard == "" {
+			normPhone := normalizePhone(req.ContactPhone)
+			if displayName == "" || normPhone == "" {
+				return SendMessageResult{}, errors.New("contact_name and contact_phone (or vcard) are required")
+			}
+			vcard = fmt.Sprintf("BEGIN:VCARD\nVERSION:3.0\nFN:%s\nTEL;type=CELL;waid=%s:+%s\nEND:VCARD", displayName, normPhone, normPhone)
+		}
+		if displayName == "" {
+			displayName = "Kontak"
+		}
+		waMsg = &waE2E.Message{
+			ContactMessage: &waE2E.ContactMessage{
+				DisplayName: proto.String(displayName),
+				Vcard:       proto.String(vcard),
+				ContextInfo: ctxInfo,
+			},
+		}
+	case "poll":
+		question := strings.TrimSpace(req.PollQuestion)
+		if question == "" {
+			question = strings.TrimSpace(req.Text)
+		}
+		options := make([]string, 0, len(req.PollOptions))
+		for _, opt := range req.PollOptions {
+			if trimmed := strings.TrimSpace(opt); trimmed != "" {
+				options = append(options, trimmed)
+			}
+		}
+		if question == "" || len(options) < 2 {
+			return SendMessageResult{}, errors.New("poll_question and at least 2 poll_options are required")
+		}
+		selectable := req.PollSelectableCount
+		if selectable <= 0 {
+			selectable = 1
+		}
+		if selectable > len(options) {
+			selectable = len(options)
+		}
+		waMsg = sess.client.BuildPollCreation(question, options, selectable)
 	default:
 		return SendMessageResult{}, fmt.Errorf("unsupported message type: %s", msgType)
 	}
@@ -683,6 +777,253 @@ func (m *Manager) ListGroups(ctx context.Context, deviceID string) ([]GroupInfo,
 	m.groupCacheMu.Unlock()
 
 	return out, nil
+}
+
+func (m *Manager) GetGroupDetail(ctx context.Context, deviceID, rawGroupJID string) (GroupDetailInfo, error) {
+	sess, err := m.getConnectedSession(deviceID)
+	if err != nil {
+		return GroupDetailInfo{}, err
+	}
+	groupJID, err := parseGroupJID(rawGroupJID)
+	if err != nil {
+		return GroupDetailInfo{}, err
+	}
+	gCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	g, err := sess.client.GetGroupInfo(gCtx, groupJID)
+	if err != nil {
+		return GroupDetailInfo{}, fmt.Errorf("fetch group info: %w", err)
+	}
+
+	participants := make([]GroupParticipantInfo, 0, len(g.Participants))
+	for _, p := range g.Participants {
+		participants = append(participants, GroupParticipantInfo{
+			JID:          p.JID.String(),
+			Phone:        m.resolvePhoneFromJID(sess.client, p.JID, p.PhoneNumber),
+			IsAdmin:      p.IsAdmin,
+			IsSuperAdmin: p.IsSuperAdmin,
+		})
+	}
+
+	return GroupDetailInfo{
+		JID:              g.JID.String(),
+		Name:             g.Name,
+		Topic:            g.Topic,
+		OwnerJID:         g.OwnerJID.String(),
+		IsAnnounce:       g.IsAnnounce,
+		IsLocked:         g.IsLocked,
+		ParticipantCount: len(participants),
+		Participants:     participants,
+	}, nil
+}
+
+func (m *Manager) CreateGroup(ctx context.Context, deviceID, name string, rawParticipants []string) (GroupDetailInfo, error) {
+	sess, err := m.getConnectedSession(deviceID)
+	if err != nil {
+		return GroupDetailInfo{}, err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" || len([]rune(name)) > 25 {
+		return GroupDetailInfo{}, errors.New("group name is required and must be at most 25 characters")
+	}
+
+	participants := parseParticipantJIDs(rawParticipants)
+	gCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	g, err := sess.client.CreateGroup(gCtx, whatsmeow.ReqCreateGroup{
+		Name:         name,
+		Participants: participants,
+	})
+	if err != nil {
+		return GroupDetailInfo{}, fmt.Errorf("create group failed: %w", err)
+	}
+
+	m.groupCacheMu.Lock()
+	m.groupCache[g.JID.String()] = cachedGroupName{name: g.Name, expiresAt: time.Now().Add(15 * time.Minute)}
+	m.groupCacheMu.Unlock()
+
+	return GroupDetailInfo{
+		JID:              g.JID.String(),
+		Name:             g.Name,
+		Topic:            g.Topic,
+		OwnerJID:         g.OwnerJID.String(),
+		IsAnnounce:       g.IsAnnounce,
+		IsLocked:         g.IsLocked,
+		ParticipantCount: len(g.Participants),
+	}, nil
+}
+
+func (m *Manager) UpdateGroupParticipants(ctx context.Context, deviceID, rawGroupJID, action string, rawParticipants []string) ([]GroupParticipantInfo, error) {
+	sess, err := m.getConnectedSession(deviceID)
+	if err != nil {
+		return nil, err
+	}
+	groupJID, err := parseGroupJID(rawGroupJID)
+	if err != nil {
+		return nil, err
+	}
+
+	var waAction whatsmeow.ParticipantChange
+	switch strings.ToLower(strings.TrimSpace(action)) {
+	case "add":
+		waAction = whatsmeow.ParticipantChangeAdd
+	case "remove":
+		waAction = whatsmeow.ParticipantChangeRemove
+	case "promote":
+		waAction = whatsmeow.ParticipantChangePromote
+	case "demote":
+		waAction = whatsmeow.ParticipantChangeDemote
+	default:
+		return nil, errors.New("invalid participant action (allowed: add, remove, promote, demote)")
+	}
+
+	participants := parseParticipantJIDs(rawParticipants)
+	if len(participants) == 0 {
+		return nil, errors.New("at least one valid participant phone/JID is required")
+	}
+
+	gCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	res, err := sess.client.UpdateGroupParticipants(gCtx, groupJID, participants, waAction)
+	if err != nil {
+		return nil, fmt.Errorf("update group participants failed: %w", err)
+	}
+
+	out := make([]GroupParticipantInfo, 0, len(res))
+	for _, p := range res {
+		out = append(out, GroupParticipantInfo{
+			JID:          p.JID.String(),
+			Phone:        p.JID.User,
+			IsAdmin:      p.IsAdmin,
+			IsSuperAdmin: p.IsSuperAdmin,
+		})
+	}
+	return out, nil
+}
+
+func (m *Manager) GetGroupInviteLink(ctx context.Context, deviceID, rawGroupJID string, reset bool) (string, error) {
+	sess, err := m.getConnectedSession(deviceID)
+	if err != nil {
+		return "", err
+	}
+	groupJID, err := parseGroupJID(rawGroupJID)
+	if err != nil {
+		return "", err
+	}
+
+	gCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	link, err := sess.client.GetGroupInviteLink(gCtx, groupJID, reset)
+	if err != nil {
+		return "", fmt.Errorf("get group invite link failed: %w", err)
+	}
+	return link, nil
+}
+
+func (m *Manager) LeaveGroup(ctx context.Context, deviceID, rawGroupJID string) error {
+	sess, err := m.getConnectedSession(deviceID)
+	if err != nil {
+		return err
+	}
+	groupJID, err := parseGroupJID(rawGroupJID)
+	if err != nil {
+		return err
+	}
+
+	gCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	if err := sess.client.LeaveGroup(gCtx, groupJID); err != nil {
+		return fmt.Errorf("leave group failed: %w", err)
+	}
+	return nil
+}
+
+func (m *Manager) UpdateGroupInfo(ctx context.Context, deviceID, rawGroupJID, name, topic string) error {
+	sess, err := m.getConnectedSession(deviceID)
+	if err != nil {
+		return err
+	}
+	groupJID, err := parseGroupJID(rawGroupJID)
+	if err != nil {
+		return err
+	}
+
+	gCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	if trimmedName := strings.TrimSpace(name); trimmedName != "" {
+		if len([]rune(trimmedName)) > 25 {
+			return errors.New("group name must be at most 25 characters")
+		}
+		if err := sess.client.SetGroupName(gCtx, groupJID, trimmedName); err != nil {
+			return fmt.Errorf("set group name failed: %w", err)
+		}
+		m.groupCacheMu.Lock()
+		m.groupCache[groupJID.String()] = cachedGroupName{name: trimmedName, expiresAt: time.Now().Add(15 * time.Minute)}
+		m.groupCacheMu.Unlock()
+	}
+
+	if topic != "" {
+		if err := sess.client.SetGroupTopic(gCtx, groupJID, "", "", topic); err != nil {
+			return fmt.Errorf("set group topic failed: %w", err)
+		}
+	}
+
+	return nil
+}
+
+func (m *Manager) ResolveMediaFile(deviceID, mediaID string) (string, error) {
+	if !isSafeID(deviceID) {
+		return "", errors.New("invalid device id")
+	}
+	cleanName := filepath.Base(strings.TrimSpace(mediaID))
+	if cleanName == "" || cleanName == "." || cleanName == "/" || !strings.HasPrefix(cleanName, deviceID+"_") {
+		return "", errors.New("invalid media id")
+	}
+	fullPath := filepath.Join(m.mediaDir, cleanName)
+	absDir, _ := filepath.Abs(m.mediaDir)
+	absFile, _ := filepath.Abs(fullPath)
+	if !strings.HasPrefix(absFile, absDir+string(os.PathSeparator)) {
+		return "", errors.New("invalid media path")
+	}
+	if _, err := os.Stat(absFile); err != nil {
+		return "", errors.New("media file not found")
+	}
+	return absFile, nil
+}
+
+func parseGroupJID(raw string) (types.JID, error) {
+	trimmed := strings.TrimSpace(raw)
+	parsed, err := types.ParseJID(trimmed)
+	if err != nil || parsed.Server != types.GroupServer {
+		return types.EmptyJID, errors.New("valid @g.us group JID is required")
+	}
+	return parsed, nil
+}
+
+func parseParticipantJIDs(raws []string) []types.JID {
+	out := make([]types.JID, 0, len(raws))
+	for _, raw := range raws {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		if strings.Contains(raw, "@") {
+			if parsed, err := types.ParseJID(raw); err == nil {
+				out = append(out, parsed)
+			}
+			continue
+		}
+		if norm := normalizePhone(raw); norm != "" {
+			out = append(out, types.NewJID(norm, types.DefaultUserServer))
+		}
+	}
+	return out
 }
 
 func (m *Manager) GetAvatar(ctx context.Context, deviceID, rawJID string) (AvatarInfo, error) {
@@ -1027,20 +1368,42 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 		}
 
 		var mediaBase64 string
+		var mediaID string
+		var mediaSize int64
 		if downloadable != nil {
-			dlCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			dlCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			data, dlErr := sess.client.Download(dlCtx, downloadable)
 			cancel()
 			if dlErr != nil {
 				log.Printf("[session] download %s failed for %s: %v", msgType, sess.deviceID, dlErr)
-			} else if int64(len(data)) > 0 && int64(len(data)) <= 5*1024*1024 && int64(len(data)) <= m.maxMediaBytes {
+			} else if int64(len(data)) > 0 && int64(len(data)) <= m.maxMediaBytes {
+				mediaSize = int64(len(data))
 				if mimeType == "" {
 					mimeType = http.DetectContentType(data)
 				}
 				if fileName == "" {
 					fileName = defaultFilename(mimeType)
 				}
-				mediaBase64 = base64.StdEncoding.EncodeToString(data)
+				if mediaSize <= 5*1024*1024 {
+					mediaBase64 = base64.StdEncoding.EncodeToString(data)
+				} else {
+					ext := filepath.Ext(fileName)
+					if ext == "" {
+						ext = ".bin"
+					}
+					safeMsgID := strings.Map(func(r rune) rune {
+						if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' {
+							return r
+						}
+						return '_'
+					}, string(evt.Info.ID))
+					storedName := fmt.Sprintf("%s_%s%s", sess.deviceID, safeMsgID, ext)
+					if writeErr := os.WriteFile(filepath.Join(m.mediaDir, storedName), data, 0600); writeErr == nil {
+						mediaID = storedName
+					} else {
+						log.Printf("[session] save large media %s failed: %v", storedName, writeErr)
+					}
+				}
 			}
 		}
 
@@ -1080,6 +1443,10 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 		}
 		if mediaBase64 != "" {
 			payload["media_base64"] = mediaBase64
+		}
+		if mediaID != "" {
+			payload["media_id"] = mediaID
+			payload["media_size"] = mediaSize
 		}
 
 		m.notifier.Emit("message.received", sess.deviceID, payload)
@@ -1160,6 +1527,26 @@ func (m *Manager) buildMediaMessage(ctx context.Context, cli *whatsmeow.Client, 
 	fileLen := uint64(len(data))
 
 	switch msgType {
+	case "sticker":
+		up, err := cli.Upload(uploadCtx, data, whatsmeow.MediaImage)
+		if err != nil {
+			return nil, fmt.Errorf("upload sticker: %w", err)
+		}
+		if mimeType == "" || mimeType == "application/octet-stream" {
+			mimeType = "image/webp"
+		}
+		return &waE2E.Message{
+			StickerMessage: &waE2E.StickerMessage{
+				URL:           proto.String(up.URL),
+				DirectPath:    proto.String(up.DirectPath),
+				MediaKey:      up.MediaKey,
+				Mimetype:      proto.String(mimeType),
+				FileEncSHA256: up.FileEncSHA256,
+				FileSHA256:    up.FileSHA256,
+				FileLength:    proto.Uint64(fileLen),
+			},
+		}, nil
+
 	case "image":
 		up, err := cli.Upload(uploadCtx, data, whatsmeow.MediaImage)
 		if err != nil {
@@ -1379,6 +1766,8 @@ func attachContextInfo(msg *waE2E.Message, ci *waE2E.ContextInfo) {
 	switch {
 	case msg.ImageMessage != nil:
 		msg.ImageMessage.ContextInfo = ci
+	case msg.StickerMessage != nil:
+		msg.StickerMessage.ContextInfo = ci
 	case msg.VideoMessage != nil:
 		msg.VideoMessage.ContextInfo = ci
 	case msg.AudioMessage != nil:

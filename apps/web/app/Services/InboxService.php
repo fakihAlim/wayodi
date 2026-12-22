@@ -164,6 +164,33 @@ class InboxService
         $message->update(['metadata' => $meta]);
     }
 
+    public function edit(Message $message, string $newText): void
+    {
+        $trimmed = trim($newText);
+        if ($trimmed === '') {
+            throw new InvalidArgumentException('Isi pesan edit tidak boleh kosong.');
+        }
+
+        $device = $message->device;
+        if (! $device || empty($message->wa_message_id)) {
+            throw new InvalidArgumentException('Pesan belum memiliki ID WhatsApp untuk diedit.');
+        }
+
+        app(WaEngineClient::class)->editMessage($device, $message->wa_message_id, $message->phone_number, $trimmed);
+
+        $meta = is_array($message->metadata) ? $message->metadata : [];
+        if (! isset($meta['original_body'])) {
+            $meta['original_body'] = $message->body;
+        }
+        $meta['edited'] = true;
+        $meta['edited_at'] = now()->toIso8601String();
+
+        $message->update([
+            'body' => $trimmed,
+            'metadata' => $meta,
+        ]);
+    }
+
     public function revoke(Message $message, string $revokedBy = 'inbox'): void
     {
         $device = $message->device;

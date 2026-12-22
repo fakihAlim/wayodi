@@ -200,6 +200,94 @@ class WaEngineClient
         return $resp->json('data') ?? [];
     }
 
+    public function getGroupDetail(Device $device, string $groupJid): array
+    {
+        $node = $this->resolveNode($device);
+        $resp = $this->requestForNode($node, 20)->get("/sessions/{$device->id}/groups/" . rawurlencode($groupJid));
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal mengambil detail grup WhatsApp.');
+        }
+
+        return $resp->json('data') ?? [];
+    }
+
+    public function createGroup(Device $device, string $name, array $participants): array
+    {
+        $node = $this->resolveNode($device);
+        $resp = $this->requestForNode($node, 25)->post("/sessions/{$device->id}/groups", [
+            'name' => $name,
+            'participants' => array_values($participants),
+        ]);
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal membuat grup WhatsApp.');
+        }
+
+        return $resp->json('data') ?? [];
+    }
+
+    public function updateGroupInfo(Device $device, string $groupJid, ?string $name = null, ?string $topic = null): void
+    {
+        $node = $this->resolveNode($device);
+        $resp = $this->requestForNode($node, 25)->patch("/sessions/{$device->id}/groups/" . rawurlencode($groupJid), [
+            'name' => (string) ($name ?? ''),
+            'topic' => (string) ($topic ?? ''),
+        ]);
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal memperbarui info grup WhatsApp.');
+        }
+    }
+
+    public function updateGroupParticipants(Device $device, string $groupJid, string $action, array $participants): array
+    {
+        $node = $this->resolveNode($device);
+        $resp = $this->requestForNode($node, 25)->post("/sessions/{$device->id}/groups/" . rawurlencode($groupJid) . '/participants', [
+            'action' => $action,
+            'participants' => array_values($participants),
+        ]);
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal memperbarui anggota grup WhatsApp.');
+        }
+
+        return $resp->json('data') ?? [];
+    }
+
+    public function getGroupInviteLink(Device $device, string $groupJid, bool $reset = false): string
+    {
+        $node = $this->resolveNode($device);
+        $resp = $this->requestForNode($node, 20)->get("/sessions/{$device->id}/groups/" . rawurlencode($groupJid) . '/invite-link', [
+            'reset' => $reset ? 'true' : 'false',
+        ]);
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal mengambil tautan undangan grup.');
+        }
+
+        return (string) ($resp->json('data.invite_link') ?? '');
+    }
+
+    public function leaveGroup(Device $device, string $groupJid): void
+    {
+        $node = $this->resolveNode($device);
+        $resp = $this->requestForNode($node, 20)->post("/sessions/{$device->id}/groups/" . rawurlencode($groupJid) . '/leave');
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal keluar dari grup WhatsApp.');
+        }
+    }
+
+    public function fetchMediaStream(Device $device, string $mediaId)
+    {
+        $node = $this->resolveNode($device);
+
+        return $this->requestForNode($node, 60)
+            ->withOptions(['stream' => true])
+            ->get("/sessions/{$device->id}/media/" . rawurlencode($mediaId));
+    }
+
     public function getAvatar(Device $device, string $jid): array
     {
         $node = $this->resolveNode($device);

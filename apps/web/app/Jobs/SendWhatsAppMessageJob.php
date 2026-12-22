@@ -94,6 +94,15 @@ class SendWhatsAppMessageJob implements ShouldQueue
                 $payload['mentions'] = array_values(array_map('strval', $meta['mentions']));
             }
 
+            foreach (['latitude', 'longitude', 'location_name', 'location_address', 'contact_name', 'contact_phone', 'vcard', 'poll_question', 'poll_selectable_count'] as $extraKey) {
+                if (array_key_exists($extraKey, $meta) && $meta[$extraKey] !== null && $meta[$extraKey] !== '') {
+                    $payload[$extraKey] = $meta[$extraKey];
+                }
+            }
+            if (! empty($meta['poll_options']) && is_array($meta['poll_options'])) {
+                $payload['poll_options'] = array_values(array_map('strval', $meta['poll_options']));
+            }
+
             if (! empty($message->media_path) && ! empty($message->media_disk)) {
                 $disk = Storage::disk($message->media_disk);
                 if (! $disk->exists($message->media_path)) {

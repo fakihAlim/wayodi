@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\Message;
 use App\Models\User;
+use App\Services\WaEngineClient;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class MessageMediaController extends Controller
 {
@@ -66,6 +68,38 @@ class MessageMediaController extends Controller
 
         if (! empty($message->media_url)) {
             return redirect()->away($message->media_url);
+        }
+
+        // Stream large inbound media (>5 MB) directly from Go wa-engine disk storage.
+        $nodeMediaId = is_array($message->metadata) ? ($message->metadata['media_node_id'] ?? null) : null;
+        if (is_string($nodeMediaId) && $nodeMediaId !== '' && $message->device) {
+            try {
+                $resp = app(WaEngineClient::class)->fetchMediaStream($message->device, $nodeMediaId);
+                if ($resp->successful()) {
+                    $detectedMime = strtolower(trim(explode(';', (string) ($message->media_mime ?: $resp->header('Content-Type') ?: 'application/octet-stream'))[0]));
+                    $filename = $message->media_filename ?: $nodeMediaId;
+                    $isInline = $message->isImage()
+                        || str_starts_with($detectedMime, 'image/')
+                        || str_starts_with($detectedMime, 'video/')
+                        || str_starts_with($detectedMime, 'audio/')
+                        || $detectedMime === 'application/pdf';
+
+                    $psrBody = $resp->toPsrResponse()->getBody();
+
+                    return response()->stream(function () use ($psrBody): void {
+                        while (! $psrBody->eof()) {
+                            echo $psrBody->read(65536);
+                        }
+                    }, 200, [
+                        'Content-Type' => $detectedMime,
+                        'Content-Disposition' => ($isInline ? 'inline' : 'attachment') . '; filename="' . addslashes($filename) . '"',
+                        'X-Content-Type-Options' => 'nosniff',
+                        'Cache-Control' => 'private, max-age=86400',
+                    ]);
+                }
+            } catch (Throwable) {
+                abort(404, 'Gagal mengambil berkas media dari node WhatsApp.');
+            }
         }
 
         abort(404);

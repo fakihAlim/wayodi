@@ -40,6 +40,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /sessions/{id}/messages/{msgId}/edit", s.handleEditMessage)
 	mux.HandleFunc("POST /sessions/{id}/messages/{msgId}/react", s.handleReactMessage)
 	mux.HandleFunc("GET /sessions/{id}/groups", s.handleListGroups)
+	mux.HandleFunc("POST /sessions/{id}/groups", s.handleCreateGroup)
+	mux.HandleFunc("GET /sessions/{id}/groups/{jid}", s.handleGetGroupDetail)
+	mux.HandleFunc("PATCH /sessions/{id}/groups/{jid}", s.handleUpdateGroupInfo)
+	mux.HandleFunc("POST /sessions/{id}/groups/{jid}/participants", s.handleUpdateGroupParticipants)
+	mux.HandleFunc("GET /sessions/{id}/groups/{jid}/invite-link", s.handleGetGroupInviteLink)
+	mux.HandleFunc("POST /sessions/{id}/groups/{jid}/leave", s.handleLeaveGroup)
+	mux.HandleFunc("GET /sessions/{id}/media/{mediaId}", s.handleServeMedia)
 	mux.HandleFunc("GET /sessions/{id}/contacts/{jid}/avatar", s.handleGetAvatar)
 	mux.HandleFunc("POST /sessions/{id}/numbers/check", s.handleCheckNumbers)
 
@@ -336,6 +343,123 @@ func (s *Server) handleListGroups(w http.ResponseWriter, r *http.Request) {
 		"success": true,
 		"data":    groups,
 	})
+}
+
+func (s *Server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	var payload struct {
+		Name         string   `json:"name"`
+		Participants []string `json:"participants"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid json body"})
+		return
+	}
+
+	info, err := s.manager.CreateGroup(r.Context(), id, payload.Name, payload.Participants)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, map[string]any{"success": true, "data": info})
+}
+
+func (s *Server) handleGetGroupDetail(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	jid := r.PathValue("jid")
+
+	info, err := s.manager.GetGroupDetail(r.Context(), id, jid)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": info})
+}
+
+func (s *Server) handleUpdateGroupInfo(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	jid := r.PathValue("jid")
+
+	var payload struct {
+		Name  string `json:"name"`
+		Topic string `json:"topic"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid json body"})
+		return
+	}
+
+	if err := s.manager.UpdateGroupInfo(r.Context(), id, jid, payload.Name, payload.Topic); err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"success": true})
+}
+
+func (s *Server) handleUpdateGroupParticipants(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	jid := r.PathValue("jid")
+
+	var payload struct {
+		Action       string   `json:"action"`
+		Participants []string `json:"participants"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid json body"})
+		return
+	}
+
+	res, err := s.manager.UpdateGroupParticipants(r.Context(), id, jid, payload.Action, payload.Participants)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": res})
+}
+
+func (s *Server) handleGetGroupInviteLink(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	jid := r.PathValue("jid")
+	reset := r.URL.Query().Get("reset") == "true" || r.URL.Query().Get("reset") == "1"
+
+	link, err := s.manager.GetGroupInviteLink(r.Context(), id, jid, reset)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": map[string]any{"invite_link": link}})
+}
+
+func (s *Server) handleLeaveGroup(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	jid := r.PathValue("jid")
+
+	if err := s.manager.LeaveGroup(r.Context(), id, jid); err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"success": true})
+}
+
+func (s *Server) handleServeMedia(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	mediaID := r.PathValue("mediaId")
+
+	filePath, err := s.manager.ResolveMediaFile(id, mediaID)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	http.ServeFile(w, r, filePath)
 }
 
 func (s *Server) handleGetAvatar(w http.ResponseWriter, r *http.Request) {

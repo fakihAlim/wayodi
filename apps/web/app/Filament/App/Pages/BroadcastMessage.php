@@ -6,10 +6,12 @@ use App\Filament\App\Resources\MessageResource;
 use App\Models\Device;
 use App\Models\Tenant;
 use App\Services\MessageDispatcher;
+use App\Services\WaEngineClient;
 use BackedEnum;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Illuminate\Support\Facades\Cache;
 use Livewire\WithFileUploads;
 use Throwable;
 use UnitEnum;
@@ -83,6 +85,30 @@ class BroadcastMessage extends Page
         $this->parseRecipients();
     }
 
+    public function addGroupRecipient(string $groupJid): void
+    {
+        $groupJid = trim($groupJid);
+        if ($groupJid === '' || ! str_ends_with($groupJid, '@g.us')) {
+            return;
+        }
+
+        $groupName = $groupJid;
+        foreach ($this->groups as $g) {
+            if (($g['jid'] ?? '') === $groupJid) {
+                $groupName = (string) ($g['name'] ?? $groupJid);
+                break;
+            }
+        }
+
+        $entry = "{$groupName}|{$groupJid}";
+        $current = trim($this->rawNumbers);
+        if (! str_contains($current, $groupJid)) {
+            $this->rawNumbers = $current === '' ? $entry : "{$current}; {$entry}";
+            $this->inputMethod = 'paste';
+            $this->parseRecipients();
+        }
+    }
+
     public function parseRecipients(): void
     {
         $recipients = [];
@@ -107,6 +133,20 @@ class BroadcastMessage extends Page
                     } else {
                         $name = 'Pelanggan';
                         $phone = $token;
+                    }
+
+                    // Dukung JID grup (@g.us) secara langsung maupun nomor telepon biasa
+                    if (str_ends_with($phone, '@g.us')) {
+                        if (isset($seen[$phone])) {
+                            $duplicates++;
+                            continue;
+                        }
+                        $seen[$phone] = true;
+                        $recipients[] = [
+                            'phone' => $phone,
+                            'name' => $name,
+                        ];
+                        continue;
                     }
 
                     // Bersihkan karakter selain digit
@@ -308,5 +348,30 @@ class BroadcastMessage extends Page
             ->where('tenant_id', $tenant->id)
             ->orderByDesc('status')
             ->get();
+    }
+
+    public function getGroupsProperty(): array
+    {
+        if ($this->deviceId === '') {
+            return [];
+        }
+
+        $tenant = Filament::getTenant();
+        $device = Device::query()
+            ->with('waNode')
+            ->where('tenant_id', $tenant?->id)
+            ->find($this->deviceId);
+
+        if (! $device || $device->status !== 'connected') {
+            return [];
+        }
+
+        return Cache::remember("wa_groups_{$device->id}", 60, function () use ($device): array {
+            try {
+                return app(WaEngineClient::class)->listGroups($device);
+            } catch (Throwable) {
+                return [];
+            }
+        });
     }
 }

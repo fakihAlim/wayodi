@@ -142,6 +142,10 @@ class Message extends Model
             return route('messages.media', ['message' => $this->id]);
         }
 
+        if (is_array($this->metadata) && ! empty($this->metadata['media_node_id'])) {
+            return route('messages.media', ['message' => $this->id]);
+        }
+
         return ! empty($this->media_url) ? $this->media_url : null;
     }
 }
