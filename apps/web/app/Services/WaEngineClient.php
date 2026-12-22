@@ -98,6 +98,18 @@ class WaEngineClient
         }
     }
 
+    public function reconnect(Device $device): array
+    {
+        $node = $this->resolveNode($device);
+        $resp = $this->requestForNode($node, 20)->post("/sessions/{$device->id}/reconnect");
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal menghubungkan ulang sesi perangkat.');
+        }
+
+        return $resp->json('data') ?? [];
+    }
+
     public function sendMessage(Device $device, array $payload): array
     {
         $node = $this->resolveNode($device);
@@ -105,6 +117,97 @@ class WaEngineClient
 
         if (! $resp->successful()) {
             throw new RuntimeException($resp->json('error') ?? 'Pengiriman pesan ke engine WhatsApp gagal.');
+        }
+
+        return $resp->json('data') ?? [];
+    }
+
+    public function revokeMessage(Device $device, string $waMessageId, string $to): array
+    {
+        $node = $this->resolveNode($device);
+        $resp = $this->requestForNode($node, 25)->post("/sessions/{$device->id}/messages/{$waMessageId}/revoke", [
+            'to' => $to,
+        ]);
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal menghapus pesan WhatsApp.');
+        }
+
+        return $resp->json('data') ?? [];
+    }
+
+    public function editMessage(Device $device, string $waMessageId, string $to, string $text): array
+    {
+        $node = $this->resolveNode($device);
+        $resp = $this->requestForNode($node, 25)->post("/sessions/{$device->id}/messages/{$waMessageId}/edit", [
+            'to' => $to,
+            'text' => $text,
+        ]);
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal mengedit pesan WhatsApp.');
+        }
+
+        return $resp->json('data') ?? [];
+    }
+
+    public function reactMessage(
+        Device $device,
+        string $waMessageId,
+        string $to,
+        string $reaction,
+        bool $fromMe = false,
+        ?string $participant = null,
+    ): array {
+        $node = $this->resolveNode($device);
+        $resp = $this->requestForNode($node, 25)->post("/sessions/{$device->id}/messages/{$waMessageId}/react", [
+            'to' => $to,
+            'reaction' => $reaction,
+            'from_me' => $fromMe,
+            'participant' => (string) ($participant ?? ''),
+        ]);
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal mengirim reaksi pesan WhatsApp.');
+        }
+
+        return $resp->json('data') ?? [];
+    }
+
+    public function markRead(Device $device, string $to, array $messageIds, ?string $sender = null): void
+    {
+        $node = $this->resolveNode($device);
+        $resp = $this->requestForNode($node, 20)->post("/sessions/{$device->id}/messages/read", [
+            'to' => $to,
+            'message_ids' => array_values($messageIds),
+            'sender' => (string) ($sender ?? ''),
+        ]);
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal menandai pesan sebagai dibaca.');
+        }
+    }
+
+    public function listGroups(Device $device): array
+    {
+        $node = $this->resolveNode($device);
+        $resp = $this->requestForNode($node, 25)->get("/sessions/{$device->id}/groups");
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal mengambil daftar grup WhatsApp.');
+        }
+
+        return $resp->json('data') ?? [];
+    }
+
+    public function getAvatar(Device $device, string $jid): array
+    {
+        $node = $this->resolveNode($device);
+        $encoded = rawurlencode($jid);
+        $resp = $this->requestForNode($node, 15)->get("/sessions/{$device->id}/contacts/{$encoded}/avatar");
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal mengambil foto profil WhatsApp.');
         }
 
         return $resp->json('data') ?? [];

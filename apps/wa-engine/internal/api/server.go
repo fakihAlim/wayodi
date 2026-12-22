@@ -32,8 +32,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /sessions", s.handleListSessions)
 	mux.HandleFunc("GET /sessions/{id}", s.handleGetSession)
 	mux.HandleFunc("POST /sessions/{id}/connect", s.handleConnectSession)
+	mux.HandleFunc("POST /sessions/{id}/reconnect", s.handleReconnectSession)
 	mux.HandleFunc("POST /sessions/{id}/disconnect", s.handleDisconnectSession)
 	mux.HandleFunc("POST /sessions/{id}/messages/send", s.handleSendMessage)
+	mux.HandleFunc("POST /sessions/{id}/messages/read", s.handleMarkRead)
+	mux.HandleFunc("POST /sessions/{id}/messages/{msgId}/revoke", s.handleRevokeMessage)
+	mux.HandleFunc("POST /sessions/{id}/messages/{msgId}/edit", s.handleEditMessage)
+	mux.HandleFunc("POST /sessions/{id}/messages/{msgId}/react", s.handleReactMessage)
+	mux.HandleFunc("GET /sessions/{id}/groups", s.handleListGroups)
+	mux.HandleFunc("GET /sessions/{id}/contacts/{jid}/avatar", s.handleGetAvatar)
 	mux.HandleFunc("POST /sessions/{id}/numbers/check", s.handleCheckNumbers)
 
 	return s.requireSecret(mux)
@@ -121,6 +128,24 @@ func (s *Server) handleConnectSession(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleReconnectSession(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	snap, err := s.manager.Reconnect(r.Context(), id)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"success": false,
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    snap,
+	})
+}
+
 func (s *Server) handleDisconnectSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
@@ -169,6 +194,166 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data":    res,
+	})
+}
+
+func (s *Server) handleMarkRead(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	var payload struct {
+		To         string   `json:"to"`
+		MessageIDs []string `json:"message_ids"`
+		Sender     string   `json:"sender"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"success": false,
+			"error":   "invalid json body",
+		})
+		return
+	}
+
+	if err := s.manager.MarkRead(r.Context(), id, payload.To, payload.MessageIDs, payload.Sender); err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"success": false,
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+	})
+}
+
+func (s *Server) handleRevokeMessage(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	msgID := r.PathValue("msgId")
+
+	var payload struct {
+		To string `json:"to"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"success": false,
+			"error":   "invalid json body",
+		})
+		return
+	}
+
+	res, err := s.manager.RevokeMessage(r.Context(), id, msgID, payload.To)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"success": false,
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    res,
+	})
+}
+
+func (s *Server) handleEditMessage(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	msgID := r.PathValue("msgId")
+
+	var payload struct {
+		To   string `json:"to"`
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"success": false,
+			"error":   "invalid json body",
+		})
+		return
+	}
+
+	res, err := s.manager.EditMessage(r.Context(), id, msgID, payload.To, payload.Text)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"success": false,
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    res,
+	})
+}
+
+func (s *Server) handleReactMessage(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	msgID := r.PathValue("msgId")
+
+	var payload struct {
+		To          string `json:"to"`
+		Reaction    string `json:"reaction"`
+		FromMe      bool   `json:"from_me"`
+		Participant string `json:"participant"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"success": false,
+			"error":   "invalid json body",
+		})
+		return
+	}
+
+	res, err := s.manager.ReactMessage(r.Context(), id, msgID, payload.To, payload.Reaction, payload.FromMe, payload.Participant)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"success": false,
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    res,
+	})
+}
+
+func (s *Server) handleListGroups(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	groups, err := s.manager.ListGroups(r.Context(), id)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"success": false,
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    groups,
+	})
+}
+
+func (s *Server) handleGetAvatar(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	jid := r.PathValue("jid")
+
+	avatar, err := s.manager.GetAvatar(r.Context(), id, jid)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"success": false,
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    avatar,
 	})
 }
 

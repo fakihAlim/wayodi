@@ -4,9 +4,11 @@ namespace App\Services;
 
 use App\Jobs\SendWhatsAppMessageJob;
 use App\Models\Contact;
+use App\Models\Conversation;
 use App\Models\Device;
 use App\Models\Message;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 class MessageDispatcher
@@ -74,13 +76,39 @@ class MessageDispatcher
 
             $options = $input['options'] ?? [];
             $metadata = $input['metadata'] ?? null;
+            $conversationId = $input['conversation_id'] ?? null;
+
+            if ($conversationId === null) {
+                $isGroup = str_ends_with($recipient, '@g.us');
+                $conversation = Conversation::query()->firstOrCreate(
+                    [
+                        'tenant_id' => $tenant->id,
+                        'device_id' => $device->id,
+                        'phone_number' => $recipient,
+                    ],
+                    [
+                        'is_group' => $isGroup,
+                        'contact_id' => $contactId,
+                        'status' => 'open',
+                        'unread_count' => 0,
+                    ],
+                );
+                $conversationId = $conversation->id;
+
+                $preview = (string) (($input['text'] ?? '') !== '' ? $input['text'] : ($mediaFilename ? '[Lampiran] ' . $mediaFilename : '[Media]'));
+                $conversation->update([
+                    'last_message_preview' => Str::limit($preview, 240),
+                    'last_message_direction' => 'outbound',
+                    'last_message_at' => now(),
+                ]);
+            }
 
             $message = Message::query()->create([
                 'tenant_id' => $tenant->id,
                 'device_id' => $device->id,
                 'contact_id' => $contactId,
                 'campaign_id' => $input['campaign_id'] ?? null,
-                'conversation_id' => $input['conversation_id'] ?? null,
+                'conversation_id' => $conversationId,
                 'user_id' => $input['user_id'] ?? null,
                 'direction' => 'outbound',
                 'phone_number' => $recipient,

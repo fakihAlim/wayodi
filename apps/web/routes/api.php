@@ -16,10 +16,18 @@ Route::prefix('v1')
     ->middleware(['device.token', 'throttle:120,1'])
     ->group(function (): void {
         Route::get('/device', [DeviceApiController::class, 'show'])->name('api.v1.device.show');
+        Route::post('/device/reconnect', [DeviceApiController::class, 'reconnect'])->name('api.v1.device.reconnect');
+
+        Route::get('/groups', [DeviceApiController::class, 'groups'])->name('api.v1.groups.index');
+        Route::get('/contacts/{jid}/avatar', [DeviceApiController::class, 'avatar'])->name('api.v1.contacts.avatar');
 
         Route::get('/messages', [MessageApiController::class, 'index'])->name('api.v1.messages.index');
         Route::post('/messages', [MessageApiController::class, 'store'])->name('api.v1.messages.store');
+        Route::post('/messages/read', [MessageApiController::class, 'markRead'])->name('api.v1.messages.read');
         Route::get('/messages/{id}', [MessageApiController::class, 'show'])->name('api.v1.messages.show');
+        Route::post('/messages/{id}/revoke', [MessageApiController::class, 'revoke'])->name('api.v1.messages.revoke');
+        Route::post('/messages/{id}/edit', [MessageApiController::class, 'edit'])->name('api.v1.messages.edit');
+        Route::post('/messages/{id}/react', [MessageApiController::class, 'react'])->name('api.v1.messages.react');
 
         Route::post('/numbers/check', [NumberCheckApiController::class, 'check'])->name('api.v1.numbers.check');
 

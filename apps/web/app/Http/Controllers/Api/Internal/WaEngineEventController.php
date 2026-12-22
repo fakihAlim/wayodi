@@ -61,6 +61,7 @@ class WaEngineEventController extends Controller
             'message.status' => $this->handleMessageReceipt($device, $data),
             'message.received' => $this->handleInboundMessage($device, $data),
             'message.revoked' => $this->handleRevokedMessage($device, $data),
+            'message.edited' => $this->handleEditedMessage($device, $data),
             default => null,
         };
 
@@ -203,9 +204,43 @@ class WaEngineEventController extends Controller
         ]);
     }
 
+    protected function handleEditedMessage(Device $device, array $data): void
+    {
+        $waMessageId = (string) ($data['wa_message_id'] ?? '');
+        $newText = (string) ($data['text'] ?? '');
+        if ($waMessageId === '' || $newText === '') {
+            return;
+        }
+
+        /** @var Message|null $message */
+        $message = Message::query()
+            ->where('device_id', $device->id)
+            ->where('wa_message_id', $waMessageId)
+            ->first();
+
+        if (! $message) {
+            return;
+        }
+
+        $meta = is_array($message->metadata) ? $message->metadata : [];
+        $meta['edited'] = true;
+        $meta['edited_at'] = ! empty($data['edited_at'])
+            ? Carbon::createFromTimestamp((int) $data['edited_at'])->toIso8601String()
+            : now()->toIso8601String();
+        if (! isset($meta['original_body'])) {
+            $meta['original_body'] = $message->body;
+        }
+
+        $message->update([
+            'body' => $newText,
+            'metadata' => $meta,
+        ]);
+    }
+
     protected function handleInboundMessage(Device $device, array $data): void
     {
         $rawFrom = trim((string) ($data['from'] ?? ''));
+        $isFromMe = (bool) ($data['is_from_me'] ?? false);
         $isGroup = (bool) ($data['is_group'] ?? false) || str_ends_with($rawFrom, '@g.us');
 
         if ($isGroup) {
@@ -247,6 +282,31 @@ class WaEngineEventController extends Controller
             : now();
 
         $msgType = (string) ($data['type'] ?? 'text');
+
+        // Apply reaction directly onto the target message metadata instead of creating a standalone bubble.
+        if ($msgType === 'reaction') {
+            $targetWaId = (string) ($data['filename'] ?? '');
+            $emoji = (string) ($data['text'] ?? '');
+            if ($targetWaId !== '') {
+                $targetMsg = Message::query()
+                    ->where('device_id', $device->id)
+                    ->where('wa_message_id', $targetWaId)
+                    ->first();
+                if ($targetMsg) {
+                    $meta = is_array($targetMsg->metadata) ? $targetMsg->metadata : [];
+                    $reactions = is_array($meta['reactions'] ?? null) ? $meta['reactions'] : [];
+                    $actor = (string) ($data['sender_phone'] ?? ($isFromMe ? 'me' : 'unknown'));
+                    if ($emoji === '') {
+                        unset($reactions[$actor]);
+                    } else {
+                        $reactions[$actor] = $emoji;
+                    }
+                    $meta['reactions'] = $reactions;
+                    $targetMsg->update(['metadata' => $meta]);
+                }
+            }
+            return;
+        }
         $mimeType = ! empty($data['mime_type']) ? (string) $data['mime_type'] : null;
         $filename = ! empty($data['filename']) ? basename((string) $data['filename']) : null;
         $mediaDisk = null;
@@ -279,6 +339,8 @@ class WaEngineEventController extends Controller
             'image' => '[Gambar]',
             'video' => '[Video]',
             'audio' => '[Audio]',
+            'location' => '[Lokasi]',
+            'contact' => '[Kontak]',
             default => $filename ? '[Media] ' . $filename : '[Media]',
         };
         $previewText = (string) (($data['text'] ?? '') !== '' ? $data['text'] : $defaultLabel);
@@ -303,28 +365,35 @@ class WaEngineEventController extends Controller
 
         $conversationName = $isGroup
             ? ($groupName ?: $conversation->contact_name ?: $conversationKey)
-            : ($data['push_name'] ?? $contact?->name ?? $conversation->contact_name);
+            : ($isFromMe ? ($conversation->contact_name ?: $contact?->name) : ($data['push_name'] ?? $contact?->name ?? $conversation->contact_name));
 
         $conversation->forceFill([
             'is_group' => $isGroup,
             'contact_id' => $conversation->contact_id ?? $contact?->id,
             'contact_name' => $conversationName,
-            'status' => 'open',
-            'resolved_at' => null,
-            'unread_count' => $conversation->unread_count + 1,
-            'last_message_preview' => Str::limit($isGroup && $senderDisplayName ? "{$senderDisplayName}: {$previewText}" : $previewText, 240),
-            'last_message_direction' => 'inbound',
+            'status' => $isFromMe ? $conversation->status : 'open',
+            'resolved_at' => $isFromMe ? $conversation->resolved_at : null,
+            'unread_count' => $isFromMe ? $conversation->unread_count : ($conversation->unread_count + 1),
+            'last_message_preview' => Str::limit($isGroup && ! $isFromMe && $senderDisplayName ? "{$senderDisplayName}: {$previewText}" : $previewText, 240),
+            'last_message_direction' => $isFromMe ? 'outbound' : 'inbound',
             'last_message_at' => $receivedAt,
         ])->save();
+
+        $inboundMeta = null;
+        if (! empty($data['quoted_message_id'])) {
+            $inboundMeta = [
+                'quoted_message_id' => (string) $data['quoted_message_id'],
+            ];
+        }
 
         $message = Message::query()->create([
             'tenant_id' => $device->tenant_id,
             'device_id' => $device->id,
             'contact_id' => $contact?->id,
             'conversation_id' => $conversation->id,
-            'direction' => 'inbound',
+            'direction' => $isFromMe ? 'outbound' : 'inbound',
             'phone_number' => $conversationKey,
-            'sender_name' => $senderDisplayName,
+            'sender_name' => $isFromMe ? 'HP / WhatsApp Web' : $senderDisplayName,
             'type' => $msgType,
             'body' => $data['text'] ?? null,
             'media_disk' => $mediaDisk,
@@ -332,12 +401,14 @@ class WaEngineEventController extends Controller
             'media_mime' => $mimeType,
             'media_filename' => $filename,
             'wa_message_id' => $waMessageId ?: null,
-            'status' => 'received',
-            'source' => 'inbound',
+            'metadata' => $inboundMeta,
+            'status' => $isFromMe ? 'sent' : 'received',
+            'source' => $isFromMe ? 'phone' : 'inbound',
+            'sent_at' => $isFromMe ? $receivedAt : null,
             'created_at' => $receivedAt,
         ]);
 
-        if ($device->wantsWebhookEvent('message.received')) {
+        if (! $isFromMe && $device->wantsWebhookEvent('message.received')) {
             DispatchWebhookJob::dispatch(
                 deviceId: $device->id,
                 event: 'message.received',

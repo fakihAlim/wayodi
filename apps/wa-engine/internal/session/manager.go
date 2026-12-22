@@ -40,15 +40,44 @@ type SessionSnapshot struct {
 }
 
 type SendMessageRequest struct {
-	To                string `json:"to"`
-	Type              string `json:"type"`
-	Text              string `json:"text"`
-	MediaURL          string `json:"media_url"`
-	MediaBase64       string `json:"media_base64"`
-	Filename          string `json:"filename"`
-	MimeType          string `json:"mime_type"`
-	Typing            bool   `json:"typing"`
-	TypingDurationSec int    `json:"typing_duration_sec"`
+	To                string   `json:"to"`
+	Type              string   `json:"type"`
+	Text              string   `json:"text"`
+	MediaURL          string   `json:"media_url"`
+	MediaBase64       string   `json:"media_base64"`
+	Filename          string   `json:"filename"`
+	MimeType          string   `json:"mime_type"`
+	Typing            bool     `json:"typing"`
+	TypingDurationSec int      `json:"typing_duration_sec"`
+	ReplyMessageID    string   `json:"reply_message_id,omitempty"`
+	ReplySender       string   `json:"reply_sender,omitempty"`
+	ReplyText         string   `json:"reply_text,omitempty"`
+	Mentions          []string `json:"mentions,omitempty"`
+}
+
+type GroupInfo struct {
+	JID              string `json:"jid"`
+	Name             string `json:"name"`
+	Topic            string `json:"topic,omitempty"`
+	ParticipantCount int    `json:"participant_count"`
+	OwnerJID         string `json:"owner_jid,omitempty"`
+	IsAnnounce       bool   `json:"is_announce"`
+}
+
+type AvatarInfo struct {
+	JID string `json:"jid"`
+	URL string `json:"url"`
+	ID  string `json:"id,omitempty"`
+}
+
+type cachedGroupName struct {
+	name      string
+	expiresAt time.Time
+}
+
+type cachedAvatar struct {
+	info      AvatarInfo
+	expiresAt time.Time
 }
 
 type SendMessageResult struct {
@@ -65,15 +94,17 @@ type NumberCheckResult struct {
 }
 
 type ManagedSession struct {
-	mu          sync.RWMutex
-	deviceID    string
-	db          *sql.DB
-	dbPath      string
-	client      *whatsmeow.Client
-	status      string
-	qrCode      string
-	pairingCode string
-	updatedAt   time.Time
+	mu               sync.RWMutex
+	deviceID         string
+	db               *sql.DB
+	dbPath           string
+	client           *whatsmeow.Client
+	status           string
+	qrCode           string
+	pairingCode      string
+	manualDisconnect bool
+	reconnecting     bool
+	updatedAt        time.Time
 }
 
 type Manager struct {
@@ -84,6 +115,10 @@ type Manager struct {
 	notifier      *webhook.Notifier
 	sessions      map[string]*ManagedSession
 	httpClient    *http.Client
+	groupCacheMu  sync.RWMutex
+	groupCache    map[string]cachedGroupName
+	avatarCacheMu sync.RWMutex
+	avatarCache   map[string]cachedAvatar
 }
 
 func NewManager(sessionsDir, logLevel string, maxMediaBytes int64, notifier *webhook.Notifier) (*Manager, error) {
@@ -97,6 +132,8 @@ func NewManager(sessionsDir, logLevel string, maxMediaBytes int64, notifier *web
 		maxMediaBytes: maxMediaBytes,
 		notifier:      notifier,
 		sessions:      make(map[string]*ManagedSession),
+		groupCache:    make(map[string]cachedGroupName),
+		avatarCache:   make(map[string]cachedAvatar),
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
@@ -232,6 +269,7 @@ func (m *Manager) Connect(ctx context.Context, deviceID, mode, phone string) (Se
 	go m.consumeQRChannel(sess, qrChan, firstQRReady)
 
 	sess.setStatus("connecting", "", "")
+	sess.setManualDisconnect(false)
 	if err := sess.client.Connect(); err != nil && !errors.Is(err, whatsmeow.ErrAlreadyConnected) {
 		return SessionSnapshot{}, fmt.Errorf("connect whatsapp socket: %w", err)
 	}
@@ -253,7 +291,7 @@ func (m *Manager) Connect(ctx context.Context, deviceID, mode, phone string) (Se
 		pairCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 
-		code, pairErr := sess.client.PairPhone(pairCtx, cleanPhone, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
+		code, pairErr := sess.client.PairPhone(pairCtx, cleanPhone, true, whatsmeow.PairClientChrome, "Chrome (macOS)")
 		if pairErr != nil {
 			return SessionSnapshot{}, fmt.Errorf("generate pairing code: %w", pairErr)
 		}
@@ -297,6 +335,7 @@ func (m *Manager) Disconnect(ctx context.Context, deviceID string, logout bool) 
 	}
 
 	if logout {
+		sess.setManualDisconnect(true)
 		if sess.client.Store.ID != nil && sess.client.IsConnected() {
 			logoutCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			_ = sess.client.Logout(logoutCtx)
@@ -314,6 +353,7 @@ func (m *Manager) Disconnect(ctx context.Context, deviceID string, logout bool) 
 		return nil
 	}
 
+	sess.setManualDisconnect(true)
 	sess.client.Disconnect()
 	sess.setStatus("disconnected", "", "")
 	m.notifier.Emit("device.status", deviceID, map[string]any{
@@ -321,6 +361,36 @@ func (m *Manager) Disconnect(ctx context.Context, deviceID string, logout bool) 
 		"reason": "manual_disconnect",
 	})
 	return nil
+}
+
+func (m *Manager) Reconnect(ctx context.Context, deviceID string) (SessionSnapshot, error) {
+	if !isSafeID(deviceID) {
+		return SessionSnapshot{}, errors.New("invalid device id")
+	}
+
+	sess, err := m.getOrCreateSession(ctx, deviceID)
+	if err != nil {
+		return SessionSnapshot{}, err
+	}
+
+	if sess.client.Store.ID == nil {
+		return SessionSnapshot{}, errors.New("device is not paired yet; use connect endpoint first")
+	}
+
+	sess.setManualDisconnect(false)
+	if sess.client.IsConnected() {
+		sess.client.Disconnect()
+		time.Sleep(300 * time.Millisecond)
+	}
+
+	sess.setStatus("connecting", "", "")
+	sess.setManualDisconnect(false)
+	if err := sess.client.Connect(); err != nil && !errors.Is(err, whatsmeow.ErrAlreadyConnected) {
+		sess.setStatus("disconnected", "", "")
+		return SessionSnapshot{}, fmt.Errorf("reconnect whatsapp socket: %w", err)
+	}
+
+	return sess.snapshot(), nil
 }
 
 func (m *Manager) SendMessage(ctx context.Context, deviceID string, req SendMessageRequest) (SendMessageResult, error) {
@@ -375,13 +445,23 @@ func (m *Manager) SendMessage(ctx context.Context, deviceID string, req SendMess
 	}
 
 	var waMsg *waE2E.Message
+	ctxInfo := buildContextInfo(req, recipientJID)
 	switch msgType {
 	case "text":
 		if strings.TrimSpace(req.Text) == "" {
 			return SendMessageResult{}, errors.New("text content cannot be empty")
 		}
-		waMsg = &waE2E.Message{
-			Conversation: proto.String(req.Text),
+		if ctxInfo != nil {
+			waMsg = &waE2E.Message{
+				ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+					Text:        proto.String(req.Text),
+					ContextInfo: ctxInfo,
+				},
+			}
+		} else {
+			waMsg = &waE2E.Message{
+				Conversation: proto.String(req.Text),
+			}
 		}
 	case "image", "video", "audio", "document":
 		rawBytes, detectedMime, filename, mediaErr := m.resolveMedia(ctx, req)
@@ -392,6 +472,7 @@ func (m *Manager) SendMessage(ctx context.Context, deviceID string, req SendMess
 		if err != nil {
 			return SendMessageResult{}, err
 		}
+		attachContextInfo(waMsg, ctxInfo)
 	default:
 		return SendMessageResult{}, fmt.Errorf("unsupported message type: %s", msgType)
 	}
@@ -409,6 +490,246 @@ func (m *Manager) SendMessage(ctx context.Context, deviceID string, req SendMess
 		Recipient:   cleanRecipient,
 		Timestamp:   resp.Timestamp,
 	}, nil
+}
+
+func (m *Manager) RevokeMessage(ctx context.Context, deviceID, messageID, to string) (SendMessageResult, error) {
+	sess, err := m.getConnectedSession(deviceID)
+	if err != nil {
+		return SendMessageResult{}, err
+	}
+	if strings.TrimSpace(messageID) == "" {
+		return SendMessageResult{}, errors.New("message_id is required")
+	}
+
+	recipientJID, cleanRecipient, err := parseRecipientJID(to)
+	if err != nil {
+		return SendMessageResult{}, err
+	}
+
+	revokeMsg := sess.client.BuildRevoke(recipientJID, types.EmptyJID, types.MessageID(strings.TrimSpace(messageID)))
+	sendCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	resp, err := sess.client.SendMessage(sendCtx, recipientJID, revokeMsg)
+	if err != nil {
+		return SendMessageResult{}, fmt.Errorf("whatsapp revoke failed: %w", err)
+	}
+
+	return SendMessageResult{
+		WAMessageID: string(resp.ID),
+		Recipient:   cleanRecipient,
+		Timestamp:   resp.Timestamp,
+	}, nil
+}
+
+func (m *Manager) EditMessage(ctx context.Context, deviceID, messageID, to, newText string) (SendMessageResult, error) {
+	sess, err := m.getConnectedSession(deviceID)
+	if err != nil {
+		return SendMessageResult{}, err
+	}
+	if strings.TrimSpace(messageID) == "" {
+		return SendMessageResult{}, errors.New("message_id is required")
+	}
+	if strings.TrimSpace(newText) == "" {
+		return SendMessageResult{}, errors.New("text cannot be empty")
+	}
+
+	recipientJID, cleanRecipient, err := parseRecipientJID(to)
+	if err != nil {
+		return SendMessageResult{}, err
+	}
+
+	editPayload := &waE2E.Message{
+		Conversation: proto.String(newText),
+	}
+	editMsg := sess.client.BuildEdit(recipientJID, types.MessageID(strings.TrimSpace(messageID)), editPayload)
+	sendCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	resp, err := sess.client.SendMessage(sendCtx, recipientJID, editMsg)
+	if err != nil {
+		return SendMessageResult{}, fmt.Errorf("whatsapp edit failed: %w", err)
+	}
+
+	return SendMessageResult{
+		WAMessageID: string(resp.ID),
+		Recipient:   cleanRecipient,
+		Timestamp:   resp.Timestamp,
+	}, nil
+}
+
+func (m *Manager) ReactMessage(ctx context.Context, deviceID, messageID, to, reaction string, fromMe bool, participant string) (SendMessageResult, error) {
+	sess, err := m.getConnectedSession(deviceID)
+	if err != nil {
+		return SendMessageResult{}, err
+	}
+	if strings.TrimSpace(messageID) == "" {
+		return SendMessageResult{}, errors.New("message_id is required")
+	}
+
+	recipientJID, cleanRecipient, err := parseRecipientJID(to)
+	if err != nil {
+		return SendMessageResult{}, err
+	}
+
+	var senderJID types.JID
+	if participant != "" {
+		if parsed, parseErr := types.ParseJID(participant); parseErr == nil {
+			senderJID = parsed
+		} else if norm := normalizePhone(participant); norm != "" {
+			senderJID = types.NewJID(norm, types.DefaultUserServer)
+		}
+	}
+
+	reactMsg := sess.client.BuildReaction(recipientJID, senderJID, types.MessageID(strings.TrimSpace(messageID)), reaction)
+	// Ensure FromMe matches the target message key when reacting to outbound messages.
+	if rm := reactMsg.GetReactionMessage(); rm != nil && rm.Key != nil {
+		rm.Key.FromMe = proto.Bool(fromMe)
+	}
+
+	sendCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	resp, err := sess.client.SendMessage(sendCtx, recipientJID, reactMsg)
+	if err != nil {
+		return SendMessageResult{}, fmt.Errorf("whatsapp reaction failed: %w", err)
+	}
+
+	return SendMessageResult{
+		WAMessageID: string(resp.ID),
+		Recipient:   cleanRecipient,
+		Timestamp:   resp.Timestamp,
+	}, nil
+}
+
+func (m *Manager) MarkRead(ctx context.Context, deviceID, to string, messageIDs []string, sender string) error {
+	sess, err := m.getConnectedSession(deviceID)
+	if err != nil {
+		return err
+	}
+	if len(messageIDs) == 0 {
+		return errors.New("message_ids cannot be empty")
+	}
+
+	chatJID, _, err := parseRecipientJID(to)
+	if err != nil {
+		return err
+	}
+
+	senderJID := chatJID
+	if sender != "" {
+		if parsed, parseErr := types.ParseJID(sender); parseErr == nil {
+			senderJID = parsed
+		} else if norm := normalizePhone(sender); norm != "" {
+			senderJID = types.NewJID(norm, types.DefaultUserServer)
+		}
+	}
+
+	ids := make([]types.MessageID, 0, len(messageIDs))
+	for _, id := range messageIDs {
+		trimmed := strings.TrimSpace(id)
+		if trimmed != "" {
+			ids = append(ids, types.MessageID(trimmed))
+		}
+	}
+	if len(ids) == 0 {
+		return errors.New("no valid message_ids provided")
+	}
+
+	readCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	if err := sess.client.MarkRead(readCtx, ids, time.Now(), chatJID, senderJID); err != nil {
+		return fmt.Errorf("whatsapp mark read failed: %w", err)
+	}
+	return nil
+}
+
+func (m *Manager) ListGroups(ctx context.Context, deviceID string) ([]GroupInfo, error) {
+	sess, err := m.getConnectedSession(deviceID)
+	if err != nil {
+		return nil, err
+	}
+
+	gCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	groups, err := sess.client.GetJoinedGroups(gCtx)
+	if err != nil {
+		return nil, fmt.Errorf("fetch joined groups: %w", err)
+	}
+
+	now := time.Now()
+	out := make([]GroupInfo, 0, len(groups))
+	m.groupCacheMu.Lock()
+	for _, g := range groups {
+		if g == nil {
+			continue
+		}
+		jidStr := g.JID.String()
+		m.groupCache[jidStr] = cachedGroupName{
+			name:      g.Name,
+			expiresAt: now.Add(15 * time.Minute),
+		}
+		out = append(out, GroupInfo{
+			JID:              jidStr,
+			Name:             g.Name,
+			Topic:            g.Topic,
+			ParticipantCount: len(g.Participants),
+			OwnerJID:         g.OwnerJID.String(),
+			IsAnnounce:       g.IsAnnounce,
+		})
+	}
+	m.groupCacheMu.Unlock()
+
+	return out, nil
+}
+
+func (m *Manager) GetAvatar(ctx context.Context, deviceID, rawJID string) (AvatarInfo, error) {
+	sess, err := m.getConnectedSession(deviceID)
+	if err != nil {
+		return AvatarInfo{}, err
+	}
+
+	targetJID, _, err := parseRecipientJID(rawJID)
+	if err != nil {
+		return AvatarInfo{}, err
+	}
+
+	cacheKey := deviceID + ":" + targetJID.String()
+	m.avatarCacheMu.RLock()
+	if cached, ok := m.avatarCache[cacheKey]; ok && time.Now().Before(cached.expiresAt) {
+		m.avatarCacheMu.RUnlock()
+		return cached.info, nil
+	}
+	m.avatarCacheMu.RUnlock()
+
+	avCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	pic, err := sess.client.GetProfilePictureInfo(avCtx, targetJID, &whatsmeow.GetProfilePictureParams{
+		Preview: true,
+	})
+	if err != nil {
+		return AvatarInfo{}, fmt.Errorf("fetch profile picture: %w", err)
+	}
+
+	info := AvatarInfo{
+		JID: targetJID.String(),
+	}
+	if pic != nil {
+		info.URL = pic.URL
+		info.ID = pic.ID
+	}
+
+	m.avatarCacheMu.Lock()
+	m.avatarCache[cacheKey] = cachedAvatar{
+		info:      info,
+		expiresAt: time.Now().Add(30 * time.Minute),
+	}
+	m.avatarCacheMu.Unlock()
+
+	return info, nil
 }
 
 func (m *Manager) CheckNumbers(ctx context.Context, deviceID string, numbers []string) ([]NumberCheckResult, error) {
@@ -582,6 +903,38 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 			"status": "disconnected",
 			"reason": "socket_disconnected",
 		})
+		if !sess.isManualDisconnect() && sess.client.Store.ID != nil {
+			go m.tryAutoReconnect(sess)
+		}
+
+	case *events.KeepAliveTimeout:
+		log.Printf("[session] keepalive timeout for %s (errors=%d)", sess.deviceID, evt.ErrorCount)
+		if evt.ErrorCount >= 3 && !sess.isManualDisconnect() && sess.client.Store.ID != nil {
+			go m.tryAutoReconnect(sess)
+		}
+
+	case *events.TemporaryBan:
+		sess.setStatus("banned", "", "")
+		m.notifier.Emit("device.status", sess.deviceID, map[string]any{
+			"status": "banned",
+			"reason": fmt.Sprintf("temporary_ban_%d", evt.Code),
+			"expire": evt.Expire.Seconds(),
+		})
+
+	case *events.ClientOutdated:
+		sess.setStatus("disconnected", "", "")
+		m.notifier.Emit("device.status", sess.deviceID, map[string]any{
+			"status": "disconnected",
+			"reason": "client_outdated",
+		})
+
+	case *events.PairError:
+		sess.setStatus("disconnected", "", "")
+		m.notifier.Emit("device.status", sess.deviceID, map[string]any{
+			"status": "disconnected",
+			"reason": "pair_error",
+			"error":  fmt.Sprintf("%v", evt.Error),
+		})
 
 	case *events.StreamReplaced:
 		sess.setStatus("disconnected", "", "")
@@ -591,6 +944,7 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 		})
 
 	case *events.LoggedOut:
+		sess.setManualDisconnect(true)
 		sess.setStatus("logged_out", "", "")
 		m.notifier.Emit("device.status", sess.deviceID, map[string]any{
 			"status": "logged_out",
@@ -615,29 +969,49 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 		}
 
 	case *events.Message:
-		// Ignore status broadcasts, newsletters, and our own outbound echoes.
-		if evt.Info.IsFromMe {
-			return
-		}
+		// Ignore status broadcasts and newsletters.
 		if evt.Info.Chat.Server != types.DefaultUserServer && evt.Info.Chat.Server != types.HiddenUserServer && evt.Info.Chat.Server != types.GroupServer {
 			return
 		}
 
+		isFromMe := evt.Info.IsFromMe
 		senderPhone := evt.Info.Sender.User
 		if evt.Info.SenderAlt.Server == types.DefaultUserServer && evt.Info.SenderAlt.User != "" {
 			senderPhone = evt.Info.SenderAlt.User
 		}
 
-		// Anti-revoke: emit message.revoked when sender deletes a message for everyone.
-		if pm := evt.Message.GetProtocolMessage(); pm != nil && pm.GetType() == waE2E.ProtocolMessage_REVOKE && pm.GetKey() != nil {
-			m.notifier.Emit("message.revoked", sess.deviceID, map[string]any{
-				"wa_message_id": pm.GetKey().GetID(),
-				"chat_jid":      evt.Info.Chat.String(),
-				"is_group":      evt.Info.IsGroup,
-				"revoked_by":    senderPhone,
-				"revoked_at":    evt.Info.Timestamp.Unix(),
-			})
-			return
+		// Anti-revoke and edit events via ProtocolMessage.
+		if pm := evt.Message.GetProtocolMessage(); pm != nil {
+			if pm.GetType() == waE2E.ProtocolMessage_REVOKE && pm.GetKey() != nil {
+				m.notifier.Emit("message.revoked", sess.deviceID, map[string]any{
+					"wa_message_id": pm.GetKey().GetID(),
+					"chat_jid":      evt.Info.Chat.String(),
+					"is_group":      evt.Info.IsGroup,
+					"revoked_by":    senderPhone,
+					"revoked_at":    evt.Info.Timestamp.Unix(),
+				})
+				return
+			}
+			if pm.GetType() == waE2E.ProtocolMessage_MESSAGE_EDIT && pm.GetKey() != nil {
+				editedMsg := pm.GetEditedMessage()
+				editedText := ""
+				if editedMsg != nil {
+					if t := editedMsg.GetConversation(); t != "" {
+						editedText = t
+					} else if ext := editedMsg.GetExtendedTextMessage(); ext != nil {
+						editedText = ext.GetText()
+					}
+				}
+				m.notifier.Emit("message.edited", sess.deviceID, map[string]any{
+					"wa_message_id": pm.GetKey().GetID(),
+					"chat_jid":      evt.Info.Chat.String(),
+					"is_group":      evt.Info.IsGroup,
+					"edited_by":     senderPhone,
+					"text":          editedText,
+					"edited_at":     evt.Info.Timestamp.Unix(),
+				})
+				return
+			}
 		}
 
 		msgType, textBody, mimeType, fileName, downloadable := extractInboundContent(evt.Message)
@@ -651,7 +1025,7 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 			data, dlErr := sess.client.Download(dlCtx, downloadable)
 			cancel()
 			if dlErr != nil {
-				log.Printf("[session] download inbound %s failed for %s: %v", msgType, sess.deviceID, dlErr)
+				log.Printf("[session] download %s failed for %s: %v", msgType, sess.deviceID, dlErr)
 			} else if int64(len(data)) > 0 && int64(len(data)) <= 5*1024*1024 && int64(len(data)) <= m.maxMediaBytes {
 				if mimeType == "" {
 					mimeType = http.DetectContentType(data)
@@ -663,16 +1037,23 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 			}
 		}
 
+		chatUser := evt.Info.Chat.User
+		if evt.Info.RecipientAlt.Server == types.DefaultUserServer && evt.Info.RecipientAlt.User != "" {
+			chatUser = evt.Info.RecipientAlt.User
+		}
+
 		fromValue := senderPhone
+		if isFromMe && !evt.Info.IsGroup {
+			// For messages sent from our own phone/WhatsApp Web, group under the recipient chat.
+			fromValue = chatUser
+		}
 		groupName := ""
 		if evt.Info.IsGroup {
 			fromValue = evt.Info.Chat.String()
-			gCtx, gCancel := context.WithTimeout(context.Background(), 3*time.Second)
-			if gInfo, gErr := sess.client.GetGroupInfo(gCtx, evt.Info.Chat); gErr == nil && gInfo != nil {
-				groupName = gInfo.Name
-			}
-			gCancel()
+			groupName = m.getCachedGroupName(sess.client, evt.Info.Chat)
 		}
+
+		quotedMessageID := extractQuotedMessageID(evt.Message)
 
 		payload := map[string]any{
 			"wa_message_id": string(evt.Info.ID),
@@ -680,6 +1061,7 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 			"sender_phone":  senderPhone,
 			"sender_jid":    evt.Info.Sender.String(),
 			"chat_jid":      evt.Info.Chat.String(),
+			"is_from_me":    isFromMe,
 			"is_group":      evt.Info.IsGroup,
 			"group_name":    groupName,
 			"push_name":     evt.Info.PushName,
@@ -688,6 +1070,9 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 			"mime_type":     mimeType,
 			"filename":      fileName,
 			"received_at":   evt.Info.Timestamp.Unix(),
+		}
+		if quotedMessageID != "" {
+			payload["quoted_message_id"] = quotedMessageID
 		}
 		if mediaBase64 != "" {
 			payload["media_base64"] = mediaBase64
@@ -854,6 +1239,171 @@ func (m *Manager) removeSessionFiles(deviceID string) error {
 	return nil
 }
 
+func (m *Manager) getCachedGroupName(cli *whatsmeow.Client, chat types.JID) string {
+	jidStr := chat.String()
+	m.groupCacheMu.RLock()
+	if cached, ok := m.groupCache[jidStr]; ok && time.Now().Before(cached.expiresAt) {
+		m.groupCacheMu.RUnlock()
+		return cached.name
+	}
+	m.groupCacheMu.RUnlock()
+
+	gCtx, gCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer gCancel()
+
+	gInfo, gErr := cli.GetGroupInfo(gCtx, chat)
+	if gErr != nil || gInfo == nil {
+		return ""
+	}
+
+	m.groupCacheMu.Lock()
+	m.groupCache[jidStr] = cachedGroupName{
+		name:      gInfo.Name,
+		expiresAt: time.Now().Add(15 * time.Minute),
+	}
+	m.groupCacheMu.Unlock()
+	return gInfo.Name
+}
+
+func (m *Manager) tryAutoReconnect(sess *ManagedSession) {
+	sess.mu.Lock()
+	if sess.reconnecting || sess.manualDisconnect {
+		sess.mu.Unlock()
+		return
+	}
+	sess.reconnecting = true
+	sess.mu.Unlock()
+
+	defer func() {
+		sess.mu.Lock()
+		sess.reconnecting = false
+		sess.mu.Unlock()
+	}()
+
+	backoffs := []time.Duration{3 * time.Second, 8 * time.Second, 20 * time.Second, 45 * time.Second}
+	for attempt, wait := range backoffs {
+		time.Sleep(wait)
+		if sess.isManualDisconnect() || sess.client.Store.ID == nil || sess.client.IsConnected() {
+			return
+		}
+		log.Printf("[session] auto-reconnect attempt %d for %s", attempt+1, sess.deviceID)
+		if err := sess.client.Connect(); err == nil || errors.Is(err, whatsmeow.ErrAlreadyConnected) {
+			return
+		}
+	}
+}
+
+func (s *ManagedSession) setManualDisconnect(val bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.manualDisconnect = val
+}
+
+func (s *ManagedSession) isManualDisconnect() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.manualDisconnect
+}
+
+func parseRecipientJID(raw string) (types.JID, string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if strings.HasSuffix(trimmed, "@g.us") {
+		parsedJID, err := types.ParseJID(trimmed)
+		if err != nil || parsedJID.Server != types.GroupServer {
+			return types.EmptyJID, "", errors.New("invalid group JID")
+		}
+		return parsedJID, parsedJID.String(), nil
+	}
+	clean := normalizePhone(trimmed)
+	if clean == "" {
+		return types.EmptyJID, "", errors.New("invalid recipient phone number (personal number or @g.us group JID required)")
+	}
+	return types.NewJID(clean, types.DefaultUserServer), clean, nil
+}
+
+func buildContextInfo(req SendMessageRequest, recipientJID types.JID) *waE2E.ContextInfo {
+	hasReply := strings.TrimSpace(req.ReplyMessageID) != ""
+	hasMentions := len(req.Mentions) > 0
+	if !hasReply && !hasMentions {
+		return nil
+	}
+
+	ci := &waE2E.ContextInfo{}
+	if hasReply {
+		ci.StanzaID = proto.String(strings.TrimSpace(req.ReplyMessageID))
+		participant := recipientJID.String()
+		if trimmedSender := strings.TrimSpace(req.ReplySender); trimmedSender != "" {
+			if strings.Contains(trimmedSender, "@") {
+				participant = trimmedSender
+			} else if norm := normalizePhone(trimmedSender); norm != "" {
+				participant = types.NewJID(norm, types.DefaultUserServer).String()
+			}
+		}
+		ci.Participant = proto.String(participant)
+		if strings.TrimSpace(req.ReplyText) != "" {
+			ci.QuotedMessage = &waE2E.Message{
+				Conversation: proto.String(req.ReplyText),
+			}
+		}
+	}
+
+	if hasMentions {
+		mentioned := make([]string, 0, len(req.Mentions))
+		for _, m := range req.Mentions {
+			m = strings.TrimSpace(m)
+			if m == "" {
+				continue
+			}
+			if strings.Contains(m, "@") {
+				mentioned = append(mentioned, m)
+			} else if norm := normalizePhone(m); norm != "" {
+				mentioned = append(mentioned, types.NewJID(norm, types.DefaultUserServer).String())
+			}
+		}
+		if len(mentioned) > 0 {
+			ci.MentionedJID = mentioned
+		}
+	}
+
+	return ci
+}
+
+func attachContextInfo(msg *waE2E.Message, ci *waE2E.ContextInfo) {
+	if msg == nil || ci == nil {
+		return
+	}
+	switch {
+	case msg.ImageMessage != nil:
+		msg.ImageMessage.ContextInfo = ci
+	case msg.VideoMessage != nil:
+		msg.VideoMessage.ContextInfo = ci
+	case msg.AudioMessage != nil:
+		msg.AudioMessage.ContextInfo = ci
+	case msg.DocumentMessage != nil:
+		msg.DocumentMessage.ContextInfo = ci
+	}
+}
+
+func extractQuotedMessageID(msg *waE2E.Message) string {
+	if msg == nil {
+		return ""
+	}
+	switch {
+	case msg.GetExtendedTextMessage().GetContextInfo() != nil:
+		return msg.GetExtendedTextMessage().GetContextInfo().GetStanzaID()
+	case msg.GetImageMessage().GetContextInfo() != nil:
+		return msg.GetImageMessage().GetContextInfo().GetStanzaID()
+	case msg.GetVideoMessage().GetContextInfo() != nil:
+		return msg.GetVideoMessage().GetContextInfo().GetStanzaID()
+	case msg.GetDocumentMessage().GetContextInfo() != nil:
+		return msg.GetDocumentMessage().GetContextInfo().GetStanzaID()
+	case msg.GetAudioMessage().GetContextInfo() != nil:
+		return msg.GetAudioMessage().GetContextInfo().GetStanzaID()
+	default:
+		return ""
+	}
+}
+
 func (s *ManagedSession) setStatus(status, qr, pairCode string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -930,6 +1480,30 @@ func extractInboundContent(msg *waE2E.Message) (msgType, body, mimeType, fileNam
 	}
 	if aud := msg.GetAudioMessage(); aud != nil {
 		return "audio", "", aud.GetMimetype(), "", aud
+	}
+	if loc := msg.GetLocationMessage(); loc != nil {
+		label := loc.GetName()
+		if label == "" {
+			label = loc.GetAddress()
+		}
+		coords := fmt.Sprintf("%.6f, %.6f", loc.GetDegreesLatitude(), loc.GetDegreesLongitude())
+		if label != "" {
+			return "location", label + " (" + coords + ")", "", "", nil
+		}
+		return "location", coords, "", "", nil
+	}
+	if contact := msg.GetContactMessage(); contact != nil {
+		return "contact", contact.GetDisplayName(), "text/vcard", contact.GetDisplayName() + ".vcf", nil
+	}
+	if contacts := msg.GetContactsArrayMessage(); contacts != nil {
+		return "contact", contacts.GetDisplayName(), "text/vcard", "", nil
+	}
+	if react := msg.GetReactionMessage(); react != nil {
+		targetID := ""
+		if react.GetKey() != nil {
+			targetID = react.GetKey().GetID()
+		}
+		return "reaction", react.GetText(), "", targetID, nil
 	}
 	return "", "", "", "", nil
 }

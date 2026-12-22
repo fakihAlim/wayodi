@@ -43,6 +43,12 @@ class SharedInbox extends Page
 
     public $attachment = null;
 
+    public ?string $replyToWaId = null;
+
+    public ?string $replyToSender = null;
+
+    public ?string $replyToPreview = null;
+
     public function mount(): void
     {
         $first = $this->getConversationsProperty()->first();
@@ -67,7 +73,93 @@ class SharedInbox extends Page
         }
 
         $this->selectedConversationId = $conversation->id;
+        $this->cancelReply();
         app(InboxService::class)->markAsRead($conversation);
+    }
+
+    public function setReplyTo(string $messageId): void
+    {
+        $tenant = $this->getTenant();
+        if (! $tenant) {
+            return;
+        }
+
+        $msg = \App\Models\Message::query()
+            ->where('tenant_id', $tenant->id)
+            ->find($messageId);
+
+        if (! $msg || empty($msg->wa_message_id)) {
+            Notification::make()->title('Pesan ini belum bisa dibalas langsung')->warning()->send();
+            return;
+        }
+
+        $this->replyToWaId = $msg->wa_message_id;
+        $this->replyToSender = $msg->direction === 'outbound'
+            ? ($msg->device?->phone_number ?? $msg->phone_number)
+            : $msg->phone_number;
+        $this->replyToPreview = \Illuminate\Support\Str::limit((string) ($msg->body ?: "[{$msg->type}]"), 90);
+    }
+
+    public function cancelReply(): void
+    {
+        $this->replyToWaId = null;
+        $this->replyToSender = null;
+        $this->replyToPreview = null;
+    }
+
+    public function reactToMessage(string $messageId, string $emoji, InboxService $inboxService): void
+    {
+        $tenant = $this->getTenant();
+        if (! $tenant) {
+            return;
+        }
+
+        $msg = \App\Models\Message::query()
+            ->with('device.waNode')
+            ->where('tenant_id', $tenant->id)
+            ->find($messageId);
+
+        if (! $msg) {
+            return;
+        }
+
+        try {
+            $inboxService->react($msg, $emoji);
+        } catch (Throwable $e) {
+            Notification::make()
+                ->title('Gagal mengirim reaksi')
+                ->body($e->getMessage())
+                ->danger()
+                ->send();
+        }
+    }
+
+    public function revokeMessage(string $messageId, InboxService $inboxService): void
+    {
+        $tenant = $this->getTenant();
+        if (! $tenant) {
+            return;
+        }
+
+        $msg = \App\Models\Message::query()
+            ->with('device.waNode')
+            ->where('tenant_id', $tenant->id)
+            ->find($messageId);
+
+        if (! $msg) {
+            return;
+        }
+
+        try {
+            $inboxService->revoke($msg, auth()->user()?->name ?? 'inbox');
+            Notification::make()->title('Pesan dihapus untuk semua')->success()->send();
+        } catch (Throwable $e) {
+            Notification::make()
+                ->title('Gagal menghapus pesan')
+                ->body($e->getMessage())
+                ->danger()
+                ->send();
+        }
     }
 
     public function sendReply(InboxService $inboxService): void
@@ -94,11 +186,17 @@ class SharedInbox extends Page
                 text: $this->replyText,
                 mediaUrl: $this->replyMediaUrl !== '' ? $this->replyMediaUrl : null,
                 attachment: $this->attachment instanceof UploadedFile ? $this->attachment : null,
+                replyMeta: [
+                    'reply_message_id' => $this->replyToWaId,
+                    'reply_sender' => $this->replyToSender,
+                    'reply_text' => $this->replyToPreview,
+                ],
             );
 
             $this->replyText = '';
             $this->replyMediaUrl = '';
             $this->attachment = null;
+            $this->cancelReply();
         } catch (Throwable $e) {
             Notification::make()
                 ->title('Gagal mengirim balasan')

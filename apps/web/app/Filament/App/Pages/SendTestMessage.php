@@ -7,10 +7,12 @@ use App\Models\Contact;
 use App\Models\Device;
 use App\Models\Tenant;
 use App\Services\MessageDispatcher;
+use App\Services\WaEngineClient;
 use BackedEnum;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Illuminate\Support\Facades\Cache;
 use Livewire\WithFileUploads;
 use Throwable;
 use UnitEnum;
@@ -153,5 +155,30 @@ class SendTestMessage extends Page
             ->orderBy('name')
             ->limit(200)
             ->get();
+    }
+
+    public function getGroupsProperty(): array
+    {
+        if ($this->deviceId === '') {
+            return [];
+        }
+
+        $tenant = Filament::getTenant();
+        $device = Device::query()
+            ->with('waNode')
+            ->where('tenant_id', $tenant?->id)
+            ->find($this->deviceId);
+
+        if (! $device || $device->status !== 'connected') {
+            return [];
+        }
+
+        return Cache::remember("wa_groups_{$device->id}", 60, function () use ($device): array {
+            try {
+                return app(WaEngineClient::class)->listGroups($device);
+            } catch (Throwable) {
+                return [];
+            }
+        });
     }
 }

@@ -22,6 +22,7 @@ class InboxService
         string $text,
         ?string $mediaUrl = null,
         ?UploadedFile $attachment = null,
+        array $replyMeta = [],
     ): Message {
         $trimmedText = trim($text);
         $trimmedMediaUrl = $mediaUrl !== null ? trim($mediaUrl) : null;
@@ -49,6 +50,12 @@ class InboxService
             $msgType = preg_match('/\.(jpg|jpeg|png|gif|webp)$/', $pathOnly) ? 'image' : 'document';
         }
 
+        $metadata = array_filter([
+            'reply_message_id' => $replyMeta['reply_message_id'] ?? null,
+            'reply_sender' => $replyMeta['reply_sender'] ?? null,
+            'reply_text' => $replyMeta['reply_text'] ?? null,
+        ], fn ($v) => $v !== null && $v !== '');
+
         $message = $this->dispatcher->queueOutbound($device, [
             'to' => $conversation->phone_number,
             'type' => $msgType,
@@ -58,6 +65,7 @@ class InboxService
             'source' => 'inbox',
             'conversation_id' => $conversation->id,
             'user_id' => $agent->id,
+            'metadata' => $metadata !== [] ? $metadata : null,
             'options' => [
                 'typing' => (bool) $device->simulate_typing,
             ],
@@ -104,6 +112,71 @@ class InboxService
     {
         if ($conversation->unread_count > 0) {
             $conversation->update(['unread_count' => 0]);
+
+            // Best-effort read receipt sync back to WhatsApp.
+            $device = $conversation->device;
+            if ($device && $device->status === 'connected') {
+                $unreadWaIds = Message::query()
+                    ->where('conversation_id', $conversation->id)
+                    ->where('direction', 'inbound')
+                    ->whereNotNull('wa_message_id')
+                    ->orderByDesc('created_at')
+                    ->limit(5)
+                    ->pluck('wa_message_id')
+                    ->filter()
+                    ->values()
+                    ->all();
+
+                if ($unreadWaIds !== []) {
+                    try {
+                        app(WaEngineClient::class)->markRead($device, $conversation->phone_number, $unreadWaIds);
+                    } catch (\Throwable) {
+                        // Ignore receipt sync failures so inbox selection remains snappy.
+                    }
+                }
+            }
         }
+    }
+
+    public function react(Message $message, string $emoji): void
+    {
+        $device = $message->device;
+        if (! $device || empty($message->wa_message_id)) {
+            throw new InvalidArgumentException('Pesan belum memiliki ID WhatsApp untuk diberi reaksi.');
+        }
+
+        app(WaEngineClient::class)->reactMessage(
+            device: $device,
+            waMessageId: $message->wa_message_id,
+            to: $message->phone_number,
+            reaction: $emoji,
+            fromMe: $message->direction === 'outbound',
+        );
+
+        $meta = is_array($message->metadata) ? $message->metadata : [];
+        $reactions = is_array($meta['reactions'] ?? null) ? $meta['reactions'] : [];
+        if ($emoji === '') {
+            unset($reactions['me']);
+        } else {
+            $reactions['me'] = $emoji;
+        }
+        $meta['reactions'] = $reactions;
+        $message->update(['metadata' => $meta]);
+    }
+
+    public function revoke(Message $message, string $revokedBy = 'inbox'): void
+    {
+        $device = $message->device;
+        if (! $device || empty($message->wa_message_id)) {
+            throw new InvalidArgumentException('Pesan belum memiliki ID WhatsApp untuk dihapus.');
+        }
+
+        app(WaEngineClient::class)->revokeMessage($device, $message->wa_message_id, $message->phone_number);
+
+        $message->update([
+            'is_revoked' => true,
+            'revoked_at' => now(),
+            'revoked_by' => $revokedBy,
+        ]);
     }
 }

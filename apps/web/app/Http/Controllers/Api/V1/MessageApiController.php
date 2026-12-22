@@ -7,10 +7,12 @@ use App\Http\Controllers\Controller;
 use App\Models\Device;
 use App\Models\Message;
 use App\Services\MessageDispatcher;
+use App\Services\WaEngineClient;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use InvalidArgumentException;
+use Throwable;
 
 class MessageApiController extends Controller
 {
@@ -91,6 +93,11 @@ class MessageApiController extends Controller
             'options' => ['nullable', 'array'],
             'options.typing' => ['nullable', 'boolean'],
             'options.delay_seconds' => ['nullable', 'integer', 'min:0', 'max:3600'],
+            'reply_message_id' => ['nullable', 'string', 'max:120'],
+            'reply_sender' => ['nullable', 'string', 'max:80'],
+            'reply_text' => ['nullable', 'string', 'max:2000'],
+            'mentions' => ['nullable', 'array'],
+            'mentions.*' => ['string', 'max:80'],
             'metadata' => ['nullable', 'array'],
         ]);
 
@@ -115,6 +122,20 @@ class MessageApiController extends Controller
             ], 422);
         }
 
+        $metadata = is_array($validated['metadata'] ?? null) ? $validated['metadata'] : [];
+        if (! empty($validated['reply_message_id'])) {
+            $metadata['reply_message_id'] = $validated['reply_message_id'];
+        }
+        if (! empty($validated['reply_sender'])) {
+            $metadata['reply_sender'] = $validated['reply_sender'];
+        }
+        if (! empty($validated['reply_text'])) {
+            $metadata['reply_text'] = $validated['reply_text'];
+        }
+        if (! empty($validated['mentions'])) {
+            $metadata['mentions'] = array_values($validated['mentions']);
+        }
+
         try {
             $message = $dispatcher->queueOutbound($device, [
                 'to' => $validated['to'],
@@ -125,7 +146,7 @@ class MessageApiController extends Controller
                 'filename' => $validated['filename'] ?? null,
                 'source' => 'api',
                 'options' => $validated['options'] ?? [],
-                'metadata' => $validated['metadata'] ?? null,
+                'metadata' => $metadata !== [] ? $metadata : null,
             ]);
         } catch (InvalidArgumentException $e) {
             return response()->json([
@@ -149,6 +170,172 @@ class MessageApiController extends Controller
             'success' => true,
             'data' => $this->transformMessage($message),
         ], 202);
+    }
+
+    public function revoke(Request $request, string $id, WaEngineClient $engine): JsonResponse
+    {
+        /** @var Device $device */
+        $device = $request->attributes->get('device');
+
+        $message = $this->findDeviceMessage($device, $id);
+        if (! $message || empty($message->wa_message_id)) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'MESSAGE_NOT_FOUND',
+                    'message' => 'Pesan tidak ditemukan atau belum memiliki wa_message_id.',
+                ],
+            ], 404);
+        }
+
+        try {
+            $res = $engine->revokeMessage($device, $message->wa_message_id, $message->phone_number);
+            $message->update([
+                'is_revoked' => true,
+                'revoked_at' => now(),
+                'revoked_by' => 'api',
+            ]);
+        } catch (Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'REVOKE_FAILED',
+                    'message' => $e->getMessage(),
+                ],
+            ], 422);
+        }
+
+        return response()->json(['success' => true, 'data' => $res]);
+    }
+
+    public function edit(Request $request, string $id, WaEngineClient $engine): JsonResponse
+    {
+        /** @var Device $device */
+        $device = $request->attributes->get('device');
+
+        $validated = $request->validate([
+            'text' => ['required', 'string', 'max:10000'],
+        ]);
+
+        $message = $this->findDeviceMessage($device, $id);
+        if (! $message || empty($message->wa_message_id)) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'MESSAGE_NOT_FOUND',
+                    'message' => 'Pesan tidak ditemukan atau belum memiliki wa_message_id.',
+                ],
+            ], 404);
+        }
+
+        try {
+            $res = $engine->editMessage($device, $message->wa_message_id, $message->phone_number, $validated['text']);
+            $meta = is_array($message->metadata) ? $message->metadata : [];
+            $meta['edited'] = true;
+            $meta['edited_at'] = now()->toIso8601String();
+            $message->update([
+                'body' => $validated['text'],
+                'metadata' => $meta,
+            ]);
+        } catch (Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'EDIT_FAILED',
+                    'message' => $e->getMessage(),
+                ],
+            ], 422);
+        }
+
+        return response()->json(['success' => true, 'data' => $res]);
+    }
+
+    public function react(Request $request, string $id, WaEngineClient $engine): JsonResponse
+    {
+        /** @var Device $device */
+        $device = $request->attributes->get('device');
+
+        $validated = $request->validate([
+            'reaction' => ['present', 'nullable', 'string', 'max:16'],
+        ]);
+
+        $message = $this->findDeviceMessage($device, $id);
+        if (! $message || empty($message->wa_message_id)) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'MESSAGE_NOT_FOUND',
+                    'message' => 'Pesan tidak ditemukan atau belum memiliki wa_message_id.',
+                ],
+            ], 404);
+        }
+
+        $emoji = (string) ($validated['reaction'] ?? '');
+        try {
+            $res = $engine->reactMessage(
+                device: $device,
+                waMessageId: $message->wa_message_id,
+                to: $message->phone_number,
+                reaction: $emoji,
+                fromMe: $message->direction === 'outbound',
+            );
+            $meta = is_array($message->metadata) ? $message->metadata : [];
+            $reactions = is_array($meta['reactions'] ?? null) ? $meta['reactions'] : [];
+            if ($emoji === '') {
+                unset($reactions['me']);
+            } else {
+                $reactions['me'] = $emoji;
+            }
+            $meta['reactions'] = $reactions;
+            $message->update(['metadata' => $meta]);
+        } catch (Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'REACT_FAILED',
+                    'message' => $e->getMessage(),
+                ],
+            ], 422);
+        }
+
+        return response()->json(['success' => true, 'data' => $res]);
+    }
+
+    public function markRead(Request $request, WaEngineClient $engine): JsonResponse
+    {
+        /** @var Device $device */
+        $device = $request->attributes->get('device');
+
+        $validated = $request->validate([
+            'to' => ['required', 'string', 'max:80'],
+            'message_ids' => ['required', 'array', 'min:1'],
+            'message_ids.*' => ['string', 'max:120'],
+            'sender' => ['nullable', 'string', 'max:80'],
+        ]);
+
+        try {
+            $engine->markRead($device, $validated['to'], $validated['message_ids'], $validated['sender'] ?? null);
+        } catch (Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'MARK_READ_FAILED',
+                    'message' => $e->getMessage(),
+                ],
+            ], 422);
+        }
+
+        return response()->json(['success' => true]);
+    }
+
+    protected function findDeviceMessage(Device $device, string $id): ?Message
+    {
+        return Message::query()
+            ->where('device_id', $device->id)
+            ->where(function ($q) use ($id): void {
+                $q->where('id', $id)->orWhere('wa_message_id', $id);
+            })
+            ->first();
     }
 
     protected function transformMessage(Message $message): array

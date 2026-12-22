@@ -7,8 +7,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"log"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -26,6 +28,9 @@ type Notifier struct {
 	secret      string
 	client      *http.Client
 	queue       chan Event
+	wg          sync.WaitGroup
+	mu          sync.RWMutex
+	closed      bool
 }
 
 func NewNotifier(callbackURL, nodeID, secret string) *Notifier {
@@ -40,6 +45,7 @@ func NewNotifier(callbackURL, nodeID, secret string) *Notifier {
 	}
 
 	for i := 0; i < 4; i++ {
+		n.wg.Add(1)
 		go n.worker()
 	}
 
@@ -48,6 +54,13 @@ func NewNotifier(callbackURL, nodeID, secret string) *Notifier {
 
 func (n *Notifier) Emit(eventName, deviceID string, data map[string]any) {
 	if n.callbackURL == "" {
+		return
+	}
+
+	n.mu.RLock()
+	closed := n.closed
+	n.mu.RUnlock()
+	if closed {
 		return
 	}
 
@@ -66,7 +79,32 @@ func (n *Notifier) Emit(eventName, deviceID string, data map[string]any) {
 	}
 }
 
+// Close stops accepting new events and waits up to timeout for queued deliveries to drain.
+func (n *Notifier) Close(timeout time.Duration) {
+	n.mu.Lock()
+	if n.closed {
+		n.mu.Unlock()
+		return
+	}
+	n.closed = true
+	close(n.queue)
+	n.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		n.wg.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(timeout):
+		log.Printf("[webhook] graceful drain timed out after %s", timeout)
+	}
+}
+
 func (n *Notifier) worker() {
+	defer n.wg.Done()
 	for evt := range n.queue {
 		n.deliverWithRetry(evt)
 	}
@@ -83,7 +121,7 @@ func (n *Notifier) deliverWithRetry(evt Event) {
 	mac.Write(body)
 	signature := hex.EncodeToString(mac.Sum(nil))
 
-	backoffs := []time.Duration{0, 2 * time.Second, 5 * time.Second}
+	backoffs := []time.Duration{0, 2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second}
 	for attempt, delay := range backoffs {
 		if delay > 0 {
 			time.Sleep(delay)
@@ -105,6 +143,7 @@ func (n *Notifier) deliverWithRetry(evt Event) {
 		cancel()
 
 		if doErr == nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()
 			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 				return

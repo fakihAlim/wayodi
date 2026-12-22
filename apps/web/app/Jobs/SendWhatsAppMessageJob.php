@@ -80,6 +80,20 @@ class SendWhatsAppMessageJob implements ShouldQueue
                 'typing_duration_sec' => 2,
             ];
 
+            $meta = is_array($message->metadata) ? $message->metadata : [];
+            if (! empty($meta['reply_message_id'])) {
+                $payload['reply_message_id'] = (string) $meta['reply_message_id'];
+            }
+            if (! empty($meta['reply_sender'])) {
+                $payload['reply_sender'] = (string) $meta['reply_sender'];
+            }
+            if (! empty($meta['reply_text'])) {
+                $payload['reply_text'] = (string) $meta['reply_text'];
+            }
+            if (! empty($meta['mentions']) && is_array($meta['mentions'])) {
+                $payload['mentions'] = array_values(array_map('strval', $meta['mentions']));
+            }
+
             if (! empty($message->media_path) && ! empty($message->media_disk)) {
                 $disk = Storage::disk($message->media_disk);
                 if (! $disk->exists($message->media_path)) {

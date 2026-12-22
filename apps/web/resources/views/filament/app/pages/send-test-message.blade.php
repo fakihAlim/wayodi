@@ -18,7 +18,7 @@
                         Perangkat Pengirim <span style="color: #ef4444;">*</span>
                     </label>
                     <x-filament::input.wrapper>
-                        <x-filament::input.select wire:model="deviceId" required>
+                        <x-filament::input.select wire:model.live="deviceId" required>
                             <option value="">-- Pilih Perangkat Pengirim --</option>
                             @foreach ($this->devices as $dev)
                                 <option value="{{ $dev->id }}">
@@ -58,17 +58,26 @@
                     </p>
                 </div>
 
-                <!-- Atau Pilih dari Buku Kontak -->
+                <!-- Atau Pilih dari Buku Kontak / Grup WA -->
                 <div>
                     <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
-                        Atau Pilih Cepat dari Buku Kontak
+                        Atau Pilih Cepat dari Kontak / Grup WA
                     </label>
                     <x-filament::input.wrapper>
                         <x-filament::input.select wire:change="selectContactPhone($event.target.value)">
-                            <option value="">-- Pilih Kontak Tersimpan --</option>
-                            @foreach ($this->contacts as $c)
-                                <option value="{{ $c->phone_number }}">{{ $c->name }} ({{ $c->phone_number }})</option>
-                            @endforeach
+                            <option value="">-- Pilih Kontak atau Grup Tersimpan --</option>
+                            @if (! empty($this->groups))
+                                <optgroup label="Grup WhatsApp Aktif">
+                                    @foreach ($this->groups as $g)
+                                        <option value="{{ $g['jid'] ?? '' }}">{{ $g['name'] ?? ($g['jid'] ?? '-') }} ({{ $g['participant_count'] ?? 0 }} anggota)</option>
+                                    @endforeach
+                                </optgroup>
+                            @endif
+                            <optgroup label="Buku Kontak">
+                                @foreach ($this->contacts as $c)
+                                    <option value="{{ $c->phone_number }}">{{ $c->name }} ({{ $c->phone_number }})</option>
+                                @endforeach
+                            </optgroup>
                         </x-filament::input.select>
                     </x-filament::input.wrapper>
                 </div>

@@ -65,5 +65,6 @@ func main() {
 
 	_ = httpServer.Shutdown(shutdownCtx)
 	manager.Shutdown()
+	notifier.Close(5 * time.Second)
 	log.Printf("[wa-engine] stopped cleanly.")
 }

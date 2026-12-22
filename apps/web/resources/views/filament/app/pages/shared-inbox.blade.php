@@ -126,7 +126,19 @@
                         </div>
 
                         <div style="flex: 1; overflow-y: auto; padding: 1.125rem; background: rgba(128, 128, 128, 0.06); display: flex; flex-direction: column; gap: 0.75rem; max-height: 410px;">
-                            @forelse ($active->messages()->orderBy('created_at')->get() as $msg)
+                            @php
+                                $threadMessages = \App\Models\Message::query()
+                                    ->with('user')
+                                    ->where('tenant_id', $active->tenant_id)
+                                    ->where('device_id', $active->device_id)
+                                    ->where(function ($q) use ($active): void {
+                                        $q->where('conversation_id', $active->id)
+                                            ->orWhere('phone_number', $active->phone_number);
+                                    })
+                                    ->orderBy('created_at')
+                                    ->get();
+                            @endphp
+                            @forelse ($threadMessages as $msg)
                                 @php($isOutbound = $msg->direction === 'outbound')
                                 @php($mediaUrl = $msg->getMediaPreviewUrl())
                                 @php($isSticker = $msg->isSticker() && $mediaUrl)
@@ -178,11 +190,38 @@
                                             <div style="white-space: pre-wrap; word-break: break-word;">{{ $msg->body }}</div>
                                         @endif
 
-                                        <div style="font-size: 0.625rem; opacity: 0.78; margin-top: 4px; text-align: right;">
-                                            {{ $msg->created_at?->format('H:i') }}
-                                            @if ($isOutbound)
-                                                &bull; {{ ucfirst($msg->status) }}
+                                        @php($meta = is_array($msg->metadata) ? $msg->metadata : [])
+                                        @if (! empty($meta['edited']))
+                                            <div style="font-size: 0.625rem; font-style: italic; opacity: 0.72; margin-top: 2px;">(diedit)</div>
+                                        @endif
+
+                                        @if (! empty($meta['reactions']) && is_array($meta['reactions']))
+                                            <div style="display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px;">
+                                                @foreach (array_count_values($meta['reactions']) as $emoji => $count)
+                                                    <span style="font-size: 0.6875rem; padding: 1px 6px; border-radius: 9999px; background: rgba(0, 0, 0, 0.22);">{{ $emoji }}{{ $count > 1 ? ' ' . $count : '' }}</span>
+                                                @endforeach
+                                            </div>
+                                        @endif
+
+                                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.625rem; opacity: 0.82; margin-top: 4px;">
+                                            @if ($msg->wa_message_id && ! $msg->is_revoked)
+                                                <div style="display: inline-flex; gap: 6px; align-items: center;">
+                                                    <button type="button" wire:click="setReplyTo('{{ $msg->id }}')" title="Balas pesan ini" style="background: none; border: none; color: inherit; cursor: pointer; padding: 0; font-size: 0.625rem; text-decoration: underline;">Balas</button>
+                                                    <button type="button" wire:click="reactToMessage('{{ $msg->id }}', '👍')" title="Reaksi Jempol" style="background: none; border: none; cursor: pointer; padding: 0; font-size: 0.7rem;">👍</button>
+                                                    <button type="button" wire:click="reactToMessage('{{ $msg->id }}', '❤️')" title="Reaksi Hati" style="background: none; border: none; cursor: pointer; padding: 0; font-size: 0.7rem;">❤️</button>
+                                                    @if ($isOutbound)
+                                                        <button type="button" wire:click="revokeMessage('{{ $msg->id }}')" title="Hapus untuk semua" style="background: none; border: none; color: #fecaca; cursor: pointer; padding: 0; font-size: 0.625rem; text-decoration: underline;">Hapus</button>
+                                                    @endif
+                                                </div>
+                                            @else
+                                                <span></span>
                                             @endif
+                                            <span style="white-space: nowrap;">
+                                                {{ $msg->created_at?->format('H:i') }}
+                                                @if ($isOutbound)
+                                                    &bull; {{ ucfirst($msg->status) }}
+                                                @endif
+                                            </span>
                                         </div>
                                     </div>
                                 </div>
@@ -194,6 +233,14 @@
                         </div>
 
                         <form wire:submit="sendReply" style="padding: 0.75rem 1rem; border-top: 1px solid rgba(128, 128, 128, 0.22); display: flex; flex-direction: column; gap: 0.5rem;">
+                            @if ($replyToWaId)
+                                <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.375rem 0.625rem; border-left: 3px solid #10b981; border-radius: 0.375rem; background: rgba(16, 185, 129, 0.12); font-size: 0.75rem;">
+                                    <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                                        <strong>Membalas:</strong> {{ $replyToPreview }}
+                                    </span>
+                                    <button type="button" wire:click="cancelReply" style="background: none; border: none; color: #ef4444; font-weight: 600; cursor: pointer; font-size: 0.75rem; flex-shrink: 0;">Batal</button>
+                                </div>
+                            @endif
                             <div style="display: flex; gap: 0.5rem; align-items: flex-end;">
                                 <div style="flex: 1;">
                                     <x-filament::input.wrapper>
