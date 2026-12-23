@@ -93,6 +93,8 @@ class SharedInbox extends Page
 
     public string $editContactName = '';
 
+    public int $syncHistoryCount = 50;
+
     public function mount(): void
     {
         $first = $this->getConversationsProperty()->first();
@@ -234,6 +236,34 @@ class SharedInbox extends Page
         } catch (Throwable $e) {
             Notification::make()
                 ->title('Gagal menyimpan kontak')
+                ->body($e->getMessage())
+                ->danger()
+                ->send();
+        }
+    }
+
+    public function syncChatHistory(InboxService $inboxService): void
+    {
+        $conversation = $this->getSelectedConversationProperty();
+        if (! $conversation) {
+            return;
+        }
+
+        try {
+            $res = $inboxService->syncChatHistory($conversation, $this->syncHistoryCount);
+            $count = (int) ($res['requested_count'] ?? $this->syncHistoryCount);
+            $anchorLabel = (string) ($res['anchor_label'] ?? '');
+
+            Notification::make()
+                ->title("Permintaan sync {$count} pesan dikirim")
+                ->body($anchorLabel !== ''
+                    ? "Meminta hingga {$count} pesan sebelum {$anchorLabel} WIB dari HP. Pesan akan muncul otomatis dalam beberapa detik."
+                    : "Meminta hingga {$count} pesan lama dari HP. Pesan akan muncul otomatis dalam beberapa detik.")
+                ->success()
+                ->send();
+        } catch (Throwable $e) {
+            Notification::make()
+                ->title('Gagal sync pesan')
                 ->body($e->getMessage())
                 ->danger()
                 ->send();

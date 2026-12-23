@@ -51,6 +51,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /sessions/{id}/media/{mediaId}", s.handleServeMedia)
 	mux.HandleFunc("GET /sessions/{id}/contacts", s.handleListContacts)
 	mux.HandleFunc("POST /sessions/{id}/contacts", s.handleSaveContact)
+	mux.HandleFunc("POST /sessions/{id}/chats/history", s.handleRequestChatHistory)
 	mux.HandleFunc("GET /sessions/{id}/contacts/{jid}/avatar", s.handleGetAvatar)
 	mux.HandleFunc("POST /sessions/{id}/numbers/check", s.handleCheckNumbers)
 
@@ -549,6 +550,27 @@ func (s *Server) handleSaveContact(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data":    contact,
+	})
+}
+
+func (s *Server) handleRequestChatHistory(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	var payload session.RequestChatHistoryRequest
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid json body"})
+		return
+	}
+
+	res, err := s.manager.RequestChatHistory(r.Context(), id, payload)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    res,
 	})
 }
 

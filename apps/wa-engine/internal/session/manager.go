@@ -24,6 +24,7 @@ import (
 	"github.com/wagateway/wa-engine/internal/webhook"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -121,6 +122,22 @@ type PhonebookContact struct {
 	BusinessName string `json:"business_name,omitempty"`
 	PushName     string `json:"push_name,omitempty"`
 	IsSaved      bool   `json:"is_saved"`
+}
+
+type RequestChatHistoryRequest struct {
+	ChatJID         string `json:"chat_jid"`
+	Count           int    `json:"count"`
+	AnchorMessageID string `json:"anchor_message_id"`
+	AnchorIsFromMe  bool   `json:"anchor_is_from_me"`
+	AnchorTimestamp int64  `json:"anchor_timestamp"`
+}
+
+type RequestChatHistoryResult struct {
+	Status          string `json:"status"`
+	ChatJID         string `json:"chat_jid"`
+	RequestedCount  int    `json:"requested_count"`
+	AnchorMessageID string `json:"anchor_message_id"`
+	AnchorTimestamp int64  `json:"anchor_timestamp"`
 }
 
 type cachedGroupName struct {
@@ -1362,6 +1379,61 @@ func (m *Manager) SaveContact(ctx context.Context, deviceID, phone, fullName str
 	}, nil
 }
 
+func (m *Manager) RequestChatHistory(ctx context.Context, deviceID string, req RequestChatHistoryRequest) (RequestChatHistoryResult, error) {
+	sess, err := m.getConnectedSession(deviceID)
+	if err != nil {
+		return RequestChatHistoryResult{}, err
+	}
+
+	targetJID, _, err := parseRecipientJID(req.ChatJID)
+	if err != nil {
+		return RequestChatHistoryResult{}, err
+	}
+
+	anchorID := strings.TrimSpace(req.AnchorMessageID)
+	if anchorID == "" {
+		return RequestChatHistoryResult{}, errors.New("anchor_message_id is required to request older chat history")
+	}
+	if req.AnchorTimestamp <= 0 {
+		return RequestChatHistoryResult{}, errors.New("valid anchor_timestamp is required")
+	}
+
+	count := req.Count
+	if count <= 0 {
+		count = 50
+	}
+	if count > 500 {
+		count = 500
+	}
+
+	anchor := &types.MessageInfo{
+		MessageSource: types.MessageSource{
+			Chat:     targetJID,
+			IsFromMe: req.AnchorIsFromMe,
+		},
+		ID:        anchorID,
+		Timestamp: time.Unix(req.AnchorTimestamp, 0),
+	}
+
+	historyMsg := sess.client.BuildHistorySyncRequest(anchor, count)
+	sCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	if _, err := sess.client.SendPeerMessage(sCtx, historyMsg); err != nil {
+		return RequestChatHistoryResult{}, fmt.Errorf("send history sync request failed: %w", err)
+	}
+
+	log.Printf("[session] requested on-demand history for device=%s chat=%s count=%d anchor=%s", deviceID, targetJID.String(), count, anchorID)
+
+	return RequestChatHistoryResult{
+		Status:          "requested",
+		ChatJID:         targetJID.String(),
+		RequestedCount:  count,
+		AnchorMessageID: anchorID,
+		AnchorTimestamp: req.AnchorTimestamp,
+	}, nil
+}
+
 func (m *Manager) CheckNumbers(ctx context.Context, deviceID string, numbers []string) ([]NumberCheckResult, error) {
 	sess, err := m.getConnectedSession(deviceID)
 	if err != nil {
@@ -2022,6 +2094,13 @@ func (m *Manager) processHistorySync(sess *ManagedSession, evt *events.HistorySy
 		return
 	}
 
+	syncType := evt.Data.GetSyncType()
+	isOnDemand := syncType == waHistorySync.HistorySync_ON_DEMAND
+	maxPerConv := 25
+	if isOnDemand {
+		maxPerConv = 500
+	}
+
 	conversations := evt.Data.GetConversations()
 	totalEmitted := 0
 	for _, conv := range conversations {
@@ -2055,10 +2134,15 @@ func (m *Manager) processHistorySync(sess *ManagedSession, evt *events.HistorySy
 			convName = strings.TrimSpace(conv.GetDisplayName())
 		}
 
+		chatSavedName := ""
+		if !isGroup {
+			chatSavedName = m.lookupSavedContactName(context.Background(), sess.client, parsedChat)
+		}
+
 		msgs := conv.GetMessages()
 		start := 0
-		if len(msgs) > 25 {
-			start = len(msgs) - 25
+		if len(msgs) > maxPerConv {
+			start = len(msgs) - maxPerConv
 		}
 		for _, hMsg := range msgs[start:] {
 			if hMsg == nil || hMsg.GetMessage() == nil || hMsg.GetMessage().GetKey() == nil {
@@ -2073,11 +2157,17 @@ func (m *Manager) processHistorySync(sess *ManagedSession, evt *events.HistorySy
 			}
 			isFromMe := key.GetFromMe()
 			senderPhone := convKey
+			savedName := chatSavedName
+			if isFromMe && !isGroup {
+				savedName = ""
+			}
 			if isGroup && key.GetParticipant() != "" {
 				if pJID, pErr := types.ParseJID(key.GetParticipant()); pErr == nil {
 					senderPhone = m.resolvePhoneFromJID(sess.client, pJID, types.EmptyJID)
+					savedName = m.lookupSavedContactName(context.Background(), sess.client, pJID)
 				}
 			}
+			quotedMessageID, quotedSender, quotedText := extractQuotedInfo(inner)
 			ts := int64(wMsg.GetMessageTimestamp())
 			if ts <= 0 {
 				ts = time.Now().Unix()
@@ -2098,6 +2188,18 @@ func (m *Manager) processHistorySync(sess *ManagedSession, evt *events.HistorySy
 				"received_at":   ts,
 				"is_history":    true,
 			}
+			if savedName != "" {
+				payload["saved_name"] = savedName
+			}
+			if quotedMessageID != "" {
+				payload["quoted_message_id"] = quotedMessageID
+			}
+			if quotedSender != "" {
+				payload["quoted_sender"] = quotedSender
+			}
+			if quotedText != "" {
+				payload["quoted_text"] = quotedText
+			}
 			if !isGroup {
 				delete(payload, "group_name")
 			}
@@ -2106,7 +2208,7 @@ func (m *Manager) processHistorySync(sess *ManagedSession, evt *events.HistorySy
 		}
 	}
 	if totalEmitted > 0 {
-		log.Printf("[session] history sync queued %d messages for device %s", totalEmitted, sess.deviceID)
+		log.Printf("[session] history sync (%s) queued %d messages for device %s", syncType.String(), totalEmitted, sess.deviceID)
 	}
 }
 

@@ -244,4 +244,47 @@ class InboxService
             'revoked_by' => $revokedBy,
         ]);
     }
+
+    public function syncChatHistory(Conversation $conversation, int $count = 50): array
+    {
+        $device = $conversation->device;
+        if (! $device) {
+            throw new InvalidArgumentException('Perangkat WhatsApp untuk percakapan ini tidak ditemukan.');
+        }
+        if ($device->status !== 'connected') {
+            throw new InvalidArgumentException('Perangkat WhatsApp harus dalam status terhubung untuk sync pesan.');
+        }
+
+        $oldest = Message::query()
+            ->where('tenant_id', $conversation->tenant_id)
+            ->where('device_id', $conversation->device_id)
+            ->where(function ($q) use ($conversation): void {
+                $q->where('conversation_id', $conversation->id)
+                    ->orWhere('phone_number', $conversation->phone_number);
+            })
+            ->whereNotNull('wa_message_id')
+            ->where('wa_message_id', '!=', '')
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->first();
+
+        if (! $oldest || ! $oldest->created_at) {
+            throw new InvalidArgumentException('Belum ada pesan dengan ID WhatsApp pada chat ini sebagai titik awal sinkronisasi.');
+        }
+
+        $clampedCount = max(1, min(500, $count));
+        $result = app(WaEngineClient::class)->requestChatHistory(
+            device: $device,
+            chatJid: $conversation->phone_number,
+            anchorMessageId: (string) $oldest->wa_message_id,
+            anchorIsFromMe: $oldest->direction === 'outbound',
+            anchorTimestamp: (int) $oldest->created_at->timestamp,
+            count: $clampedCount,
+        );
+
+        $tz = (string) config('wagateway.display_timezone', 'Asia/Jakarta');
+        $result['anchor_label'] = $oldest->created_at->copy()->timezone($tz)->format('d M Y, H:i');
+
+        return $result;
+    }
 }

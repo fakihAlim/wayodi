@@ -359,6 +359,30 @@ class WaEngineClient
         return $resp->json('data') ?? [];
     }
 
+    public function requestChatHistory(
+        Device $device,
+        string $chatJid,
+        string $anchorMessageId,
+        bool $anchorIsFromMe,
+        int $anchorTimestamp,
+        int $count = 50,
+    ): array {
+        $node = $this->resolveNode($device);
+        $resp = $this->requestForNode($node, 25)->post("/sessions/{$device->id}/chats/history", [
+            'chat_jid' => $chatJid,
+            'count' => max(1, min(500, $count)),
+            'anchor_message_id' => $anchorMessageId,
+            'anchor_is_from_me' => $anchorIsFromMe,
+            'anchor_timestamp' => $anchorTimestamp,
+        ]);
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal meminta riwayat pesan ke WhatsApp.');
+        }
+
+        return $resp->json('data') ?? [];
+    }
+
     public function checkNumbers(Device $device, array $numbers): array
     {
         $node = $this->resolveNode($device);
