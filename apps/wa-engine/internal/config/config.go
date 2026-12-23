@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"path/filepath"
 	"strconv"
 )
 
@@ -32,12 +33,15 @@ func Load() Config {
 		}
 	}
 
+	sessionsDir := envOr("WA_SESSIONS_DIR", "./storage/sessions")
+	defaultMediaDir := filepath.Join(filepath.Dir(sessionsDir), "media")
+
 	return Config{
 		NodeID:             envOr("WA_NODE_ID", "local-node-1"),
 		ListenAddr:         envOr("WA_LISTEN_ADDR", "127.0.0.1:8081"),
 		InternalSecret:     envOr("WA_INTERNAL_SECRET", "change-me-internal-secret"),
-		SessionsDir:        envOr("WA_SESSIONS_DIR", "./storage/sessions"),
-		MediaDir:           envOr("WA_MEDIA_DIR", "./storage/media"),
+		SessionsDir:        sessionsDir,
+		MediaDir:           envOr("WA_MEDIA_DIR", defaultMediaDir),
 		LaravelCallbackURL: envOr("WA_LARAVEL_CALLBACK_URL", "http://127.0.0.1:8000/api/internal/wa-events"),
 		LogLevel:           envOr("WA_LOG_LEVEL", "INFO"),
 		MaxMediaBytes:      maxMB * 1024 * 1024,
