@@ -526,9 +526,9 @@
         .wa-msg-actions {
             display: inline-flex;
             align-items: center;
-            gap: 5px;
+            gap: 6px;
             margin-right: auto;
-            opacity: 0.65;
+            opacity: 0.88;
             transition: opacity 0.15s ease;
         }
 
@@ -537,15 +537,18 @@
         }
 
         .wa-action-btn {
-            background: none;
+            background: rgba(128, 128, 128, 0.12);
             border: none;
-            padding: 0 2px;
+            border-radius: 5px;
+            padding: 1px 6px;
             cursor: pointer;
-            font-size: 11px;
+            font-size: 10.5px;
+            font-weight: 600;
             color: var(--wa-text-muted);
         }
 
         .wa-action-btn:hover {
+            background: rgba(14, 116, 144, 0.16);
             color: var(--wa-text);
         }
 
@@ -697,6 +700,7 @@
     </style>
 
     @php
+        $tz = config('wagateway.display_timezone', 'Asia/Jakarta');
         $conversationsList = $this->conversations;
         $totalUnread = (int) $conversationsList->sum('unread_count');
         $avatarColors = ['#00a884', '#0284c7', '#7c3aed', '#db2777', '#ea580c', '#0d9488', '#4f46e5', '#059669'];
@@ -789,7 +793,7 @@
                                         @endif
                                     </span>
                                     <span class="wa-chat-time {{ $conv->unread_count > 0 ? 'unread' : '' }}">
-                                        {{ $conv->last_message_at?->diffForHumans(short: true) ?? '' }}
+                                        {{ $conv->last_message_at?->copy()->timezone($tz)->isToday() ? $conv->last_message_at->copy()->timezone($tz)->format('H:i') : ($conv->last_message_at?->copy()->timezone($tz)->isYesterday() ? 'Kemarin' : $conv->last_message_at?->copy()->timezone($tz)->format('d/m/y') ?? '') }}
                                     </span>
                                 </div>
 
@@ -837,6 +841,7 @@
                             })
                             ->orderBy('created_at')
                             ->get();
+                        $messagesByWaId = $threadMessages->whereNotNull('wa_message_id')->keyBy('wa_message_id');
                         $lastDateKey = null;
                     @endphp
 
@@ -876,16 +881,42 @@
                         </div>
                     </header>
 
-                    <div class="wa-messages" wire:key="thread-{{ $active->id }}">
+                    <div
+                        class="wa-messages"
+                        wire:key="thread-{{ $active->id }}"
+                        x-data="{
+                            lastHeight: 0,
+                            scrollBottom(force = false) {
+                                const el = this.$el;
+                                const nearBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) < 180;
+                                if (force || nearBottom) {
+                                    el.scrollTop = el.scrollHeight;
+                                }
+                                this.lastHeight = el.scrollHeight;
+                            },
+                            init() {
+                                this.$nextTick(() => this.scrollBottom(true));
+                                setTimeout(() => this.scrollBottom(true), 180);
+                                const obs = new MutationObserver(() => {
+                                    if (this.$el.scrollHeight !== this.lastHeight) {
+                                        this.scrollBottom(false);
+                                    }
+                                });
+                                obs.observe(this.$el, { childList: true, subtree: true });
+                            }
+                        }"
+                        @wa-scroll-bottom.window="$nextTick(() => scrollBottom(true))"
+                    >
                         @forelse ($threadMessages as $msg)
                             @php
-                                $dateKey = $msg->created_at?->toDateString();
+                                $msgLocalTime = $msg->created_at?->copy()->timezone($tz);
+                                $dateKey = $msgLocalTime?->toDateString();
                                 $showDay = $dateKey !== null && $dateKey !== $lastDateKey;
-                                if ($showDay) {
+                                if ($showDay && $msgLocalTime) {
                                     $lastDateKey = $dateKey;
-                                    $dayLabel = $msg->created_at->isToday()
+                                    $dayLabel = $msgLocalTime->isToday()
                                         ? 'Hari ini'
-                                        : ($msg->created_at->isYesterday() ? 'Kemarin' : $msg->created_at->translatedFormat('d M Y'));
+                                        : ($msgLocalTime->isYesterday() ? 'Kemarin' : $msgLocalTime->translatedFormat('d M Y'));
                                 } else {
                                     $dayLabel = null;
                                 }
@@ -898,6 +929,12 @@
                                     ? array_filter($meta['reactions'], fn ($v) => is_string($v) && $v !== '')
                                     : [];
                                 $quotedText = ! empty($meta['reply_text']) ? (string) $meta['reply_text'] : null;
+                                $quotedSender = ! empty($meta['reply_sender']) ? (string) $meta['reply_sender'] : 'Balasan';
+                                if ($quotedText === null && ! empty($meta['quoted_message_id']) && $messagesByWaId->has($meta['quoted_message_id'])) {
+                                    $refMsg = $messagesByWaId->get($meta['quoted_message_id']);
+                                    $quotedText = \Illuminate\Support\Str::limit((string) ($refMsg->body ?: "[{$refMsg->type}]"), 90);
+                                    $quotedSender = $refMsg->direction === 'outbound' ? 'Anda' : ($refMsg->sender_name ?: $refMsg->phone_number);
+                                }
                                 $isVideo = $mediaUrl && ($msg->type === 'video' || str_starts_with(strtolower((string) $msg->media_mime), 'video/'));
                                 $isAudio = $mediaUrl && ($msg->type === 'audio' || str_starts_with(strtolower((string) $msg->media_mime), 'audio/'));
                             @endphp
@@ -924,7 +961,7 @@
 
                                     @if ($quotedText)
                                         <div class="wa-quote">
-                                            <div class="wa-quote-label">{{ $meta['reply_sender'] ?? 'Balasan' }}</div>
+                                            <div class="wa-quote-label">{{ $quotedSender }}</div>
                                             <div>{{ $quotedText }}</div>
                                         </div>
                                     @endif
@@ -1001,7 +1038,7 @@
                                             <span style="font-style: italic;">diedit</span>
                                         @endif
 
-                                        <span style="white-space: nowrap;">{{ $msg->created_at?->format('H:i') }}</span>
+                                        <span style="white-space: nowrap;">{{ $msgLocalTime?->format('H:i') }}</span>
 
                                         @if ($isOutbound)
                                             @if ($msg->status === 'read')
@@ -1037,9 +1074,15 @@
                     @if ($forwardingMessageId)
                         <form wire:submit="submitForward" class="wa-composer">
                             <div class="wa-reply-banner" style="border-left-color: #3b82f6;">
-                                <span><strong style="color: #2563eb;">Teruskan pesan</strong> ke nomor / JID grup</span>
-                                <button type="button" wire:click="cancelForward" class="wa-action-btn danger" style="font-size: 13px; font-weight: 700;">Batal</button>
+                                <span><strong style="color: #2563eb;">Teruskan pesan</strong> — pilih percakapan atau ketik nomor/JID grup</span>
+                                <button type="button" wire:click="cancelForward" class="wa-action-btn danger" style="font-size: 12px; font-weight: 700;">Batal</button>
                             </div>
+                            <select class="wa-select" wire:change="$set('forwardTo', $event.target.value)">
+                                <option value="">-- Pilih Cepat dari Daftar Percakapan --</option>
+                                @foreach ($conversationsList as $fc)
+                                    <option value="{{ $fc->phone_number }}">{{ $fc->contact_name ?: $fc->phone_number }} ({{ $fc->phone_number }})</option>
+                                @endforeach
+                            </select>
                             <div class="wa-composer-row">
                                 <input
                                     type="text"

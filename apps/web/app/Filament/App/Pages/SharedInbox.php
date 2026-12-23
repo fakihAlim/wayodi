@@ -197,18 +197,39 @@ class SharedInbox extends Page
         }
 
         try {
+            $origMeta = is_array($msg->metadata) ? $msg->metadata : [];
             $meta = ['forward' => true];
+            foreach (['latitude', 'longitude', 'location_name', 'location_address', 'contact_name', 'contact_phone', 'vcard', 'poll_question', 'poll_options', 'poll_selectable_count'] as $k) {
+                if (array_key_exists($k, $origMeta) && $origMeta[$k] !== null) {
+                    $meta[$k] = $origMeta[$k];
+                }
+            }
+
             $payload = [
                 'to' => trim($this->forwardTo),
                 'type' => $msg->type,
                 'text' => $msg->body,
                 'media_url' => $msg->media_url,
+                'filename' => $msg->media_filename,
                 'source' => 'inbox',
                 'user_id' => auth()->id(),
                 'metadata' => $meta,
             ];
-            $dispatcher->queueOutbound($msg->device, $payload);
+
+            $newMsg = $dispatcher->queueOutbound($msg->device, $payload);
+
+            // Preserve local uploaded/inbound attachment when forwarding media messages.
+            if (! empty($msg->media_path) && ! empty($msg->media_disk)) {
+                $newMsg->update([
+                    'media_disk' => $msg->media_disk,
+                    'media_path' => $msg->media_path,
+                    'media_mime' => $msg->media_mime,
+                    'media_filename' => $msg->media_filename,
+                ]);
+            }
+
             $this->cancelForward();
+            $this->dispatch('wa-scroll-bottom');
             Notification::make()->title('Pesan diteruskan ke antrean kirim')->success()->send();
         } catch (Throwable $e) {
             Notification::make()->title('Gagal meneruskan pesan')->body($e->getMessage())->danger()->send();
@@ -394,6 +415,7 @@ class SharedInbox extends Page
             $this->replyMediaUrl = '';
             $this->attachment = null;
             $this->cancelReply();
+            $this->dispatch('wa-scroll-bottom');
         } catch (Throwable $e) {
             Notification::make()
                 ->title('Gagal mengirim balasan')
