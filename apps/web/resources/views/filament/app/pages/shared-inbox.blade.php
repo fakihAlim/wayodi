@@ -1,701 +1,616 @@
 <x-filament-panels::page>
     <style>
-        .wa-inbox {
-            --wa-bg-shell: #ffffff;
-            --wa-bg-sidebar: #ffffff;
-            --wa-bg-header: #f0f2f5;
-            --wa-bg-chat: #efeae2;
-            --wa-bg-chat-dot: rgba(11, 20, 26, 0.045);
-            --wa-bg-hover: #f5f6f6;
-            --wa-bg-active: #e9f5f1;
-            --wa-bg-in: #ffffff;
-            --wa-bg-out: #d9fdd3;
-            --wa-bg-quote: rgba(11, 20, 26, 0.055);
-            --wa-bg-chip: #f0f2f5;
-            --wa-bg-input: #ffffff;
-            --wa-bg-pill: rgba(255, 255, 255, 0.92);
-            --wa-border: #e9edef;
-            --wa-text: #111b21;
-            --wa-text-muted: #667781;
-            --wa-accent: #0e7490;
-            --wa-accent-hover: #0c627a;
-            --wa-tick-read: #53bdeb;
-            --wa-tick-muted: #8696a0;
-            --wa-danger: #dc2626;
-            --wa-shadow-bubble: 0 1px 0.5px rgba(11, 20, 26, 0.13);
-            color: var(--wa-text);
-            font-family: inherit;
+        /* Keep Shared Inbox locked inside viewport at 100% zoom with zero outer scroll */
+        .fi-main:has(.gc-root) {
+            max-width: 100% !important;
+            padding-inline: 1.25rem !important;
+        }
+        .fi-page:has(.gc-root) .fi-page-header-main-ctn,
+        .fi-page:has(.gc-root) .fi-page-content {
+            gap: 0.75rem !important;
+            padding-top: 0.75rem !important;
+            padding-bottom: 0.75rem !important;
+        }
+        .fi-page:has(.gc-root) .fi-header-heading {
+            font-size: 1.35rem !important;
         }
 
-        .dark .wa-inbox {
-            --wa-bg-shell: #111b21;
-            --wa-bg-sidebar: #111b21;
-            --wa-bg-header: #202c33;
-            --wa-bg-chat: #0b141a;
-            --wa-bg-chat-dot: rgba(233, 237, 239, 0.035);
-            --wa-bg-hover: #202c33;
-            --wa-bg-active: #2a3942;
-            --wa-bg-in: #202c33;
-            --wa-bg-out: #005c4b;
-            --wa-bg-quote: rgba(0, 0, 0, 0.22);
-            --wa-bg-chip: #202c33;
-            --wa-bg-input: #2a3942;
-            --wa-bg-pill: #182229;
-            --wa-border: #222d34;
-            --wa-text: #e9edef;
-            --wa-text-muted: #8696a0;
-            --wa-accent: #22a6c7;
-            --wa-accent-hover: #35b8d9;
-            --wa-tick-read: #53bdeb;
-            --wa-tick-muted: #99aeb8;
-            --wa-danger: #f87171;
-            --wa-shadow-bubble: 0 1px 0.5px rgba(0, 0, 0, 0.28);
+        .gc-root {
+            --gc-card: #ffffff;
+            --gc-canvas: #ffffff;
+            --gc-muted-bg: #f4f7f9;
+            --gc-hover: #f5f9fb;
+            --gc-active: #e2f1f8;
+            --gc-border: #e2e8f0;
+            --gc-border-strong: #cbd5e1;
+            --gc-ink: #0f172a;
+            --gc-muted: #64748b;
+            --gc-accent: #0e7490;
+            --gc-accent-hover: #0c627a;
+            --gc-accent-soft: #d9eef5;
+            --gc-accent-ink: #0b5d73;
+            --gc-out-bg: #d4ecf7;
+            --gc-out-border: #b8dfef;
+            --gc-in-bg: #ffffff;
+            --gc-in-border: #e2e8f0;
+            --gc-quote-bg: rgba(15, 23, 42, 0.045);
+            --gc-danger: #dc2626;
+            color: var(--gc-ink);
         }
 
-        .wa-shell {
+        .dark .gc-root {
+            --gc-card: #141e24;
+            --gc-canvas: #10191e;
+            --gc-muted-bg: #1b2830;
+            --gc-hover: #1b2830;
+            --gc-active: #1c3a47;
+            --gc-border: #25343d;
+            --gc-border-strong: #334652;
+            --gc-ink: #e8eff4;
+            --gc-muted: #93a7b4;
+            --gc-accent: #22a6c7;
+            --gc-accent-hover: #35b8d9;
+            --gc-accent-soft: rgba(34, 166, 199, 0.18);
+            --gc-accent-ink: #7dd3e8;
+            --gc-out-bg: #134b60;
+            --gc-out-border: #1b5f78;
+            --gc-in-bg: #1b2830;
+            --gc-in-border: #273842;
+            --gc-quote-bg: rgba(0, 0, 0, 0.25);
+            --gc-danger: #f87171;
+        }
+
+        /* Two separate floating rounded cards, matching GOWA /#/chats */
+        .gc-grid {
             display: grid;
-            grid-template-columns: 340px 1fr;
-            height: calc(100vh - 11.5rem);
-            min-height: 600px;
-            max-height: 860px;
-            background: var(--wa-bg-shell);
-            border: 1px solid var(--wa-border);
-            border-radius: 12px;
+            grid-template-columns: 310px minmax(0, 1fr);
+            gap: 14px;
+            height: calc(100vh - 9.75rem);
+            min-height: 460px;
+            max-width: 100%;
             overflow: hidden;
-            box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08);
         }
 
-        @media (max-width: 900px) {
-            .wa-shell {
+        @media (max-width: 960px) {
+            .gc-grid {
                 grid-template-columns: 1fr;
                 height: auto;
-                max-height: none;
+                overflow: visible;
             }
-            .wa-sidebar {
+            .gc-left {
                 max-height: 360px;
-                border-right: none !important;
-                border-bottom: 1px solid var(--wa-border);
             }
-            .wa-messages {
-                min-height: 380px;
-                max-height: 520px;
+            .gc-right {
+                height: 70vh;
+                min-height: 480px;
             }
         }
 
-        .wa-sidebar {
+        .gc-card {
             display: flex;
             flex-direction: column;
             min-height: 0;
-            background: var(--wa-bg-sidebar);
-            border-right: 1px solid var(--wa-border);
+            min-width: 0;
+            background: var(--gc-card);
+            border: 1px solid var(--gc-border);
+            border-radius: 14px;
+            overflow: hidden;
         }
 
-        .wa-sidebar-header {
-            padding: 12px 14px;
-            background: var(--wa-bg-header);
-            border-bottom: 1px solid var(--wa-border);
+        /* Left Sidebar Card */
+        .gc-left-top {
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            flex-shrink: 0;
+        }
+
+        .gc-search {
             display: flex;
             align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-        }
-
-        .wa-sidebar-title {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            font-size: 16px;
-            font-weight: 700;
-            color: var(--wa-text);
-        }
-
-        .wa-badge-count {
-            background: var(--wa-accent);
-            color: #ffffff;
-            font-size: 11px;
-            font-weight: 700;
-            padding: 1px 7px;
+            gap: 7px;
+            padding: 6px 12px;
             border-radius: 9999px;
-            line-height: 1.4;
+            border: 1px solid var(--gc-border-strong);
+            background: var(--gc-card);
+            min-width: 0;
         }
 
-        .wa-header-link {
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
-            padding: 5px 10px;
-            border-radius: 8px;
-            font-size: 12px;
-            font-weight: 600;
-            color: var(--wa-text);
-            background: var(--wa-bg-input);
-            border: 1px solid var(--wa-border);
-            text-decoration: none;
-            transition: opacity 0.15s ease;
-        }
-
-        .wa-header-link:hover {
-            opacity: 0.85;
-        }
-
-        .wa-search-box {
-            padding: 8px 12px 6px;
-            border-bottom: 1px solid var(--wa-border);
-        }
-
-        .wa-search-wrap {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            background: var(--wa-bg-header);
-            border-radius: 8px;
-            padding: 6px 10px;
-        }
-
-        .wa-search-input {
+        .gc-search input {
             width: 100%;
-            background: transparent;
+            min-width: 0;
             border: none;
             outline: none;
-            font-size: 13px;
-            color: var(--wa-text);
+            background: transparent;
+            font-size: 12.5px;
+            color: var(--gc-ink);
         }
 
-        .wa-search-input::placeholder {
-            color: var(--wa-text-muted);
+        .gc-search input::placeholder {
+            color: var(--gc-muted);
         }
 
-        .wa-filters {
+        .gc-left-controls {
             display: flex;
-            flex-wrap: wrap;
-            gap: 5px;
-            padding: 8px 0 4px;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
         }
 
-        .wa-chip {
-            padding: 4px 10px;
-            border-radius: 9999px;
-            font-size: 11.5px;
-            font-weight: 600;
-            border: none;
-            cursor: pointer;
-            background: var(--wa-bg-chip);
-            color: var(--wa-text-muted);
-            transition: background 0.15s ease, color 0.15s ease;
-        }
-
-        .wa-chip:hover {
-            color: var(--wa-text);
-        }
-
-        .wa-chip.active {
-            background: var(--wa-accent);
-            color: #ffffff;
-        }
-
-        .wa-chat-list {
+        .gc-pill-select {
             flex: 1;
-            overflow-y: auto;
-            min-height: 0;
+            min-width: 0;
+            padding: 5px 10px;
+            border-radius: 9999px;
+            border: 1px solid var(--gc-border-strong);
+            background: var(--gc-card);
+            color: var(--gc-ink);
+            font-size: 12px;
+            outline: none;
+            cursor: pointer;
         }
 
-        .wa-chat-item {
+        .gc-pill-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 5px 11px;
+            border-radius: 9999px;
+            border: 1px solid var(--gc-border-strong);
+            background: var(--gc-card);
+            color: var(--gc-ink);
+            font-size: 12px;
+            font-weight: 600;
+            text-decoration: none;
+            cursor: pointer;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .gc-pill-btn:hover {
+            background: var(--gc-hover);
+        }
+
+        .gc-pill-btn.active {
+            background: var(--gc-accent-soft);
+            border-color: var(--gc-accent);
+            color: var(--gc-accent-ink);
+        }
+
+        .gc-list-wrap {
+            flex: 1;
+            min-height: 0;
+            margin: 0 12px;
+            border: 1px solid var(--gc-border);
+            border-radius: 12px;
+            overflow-y: auto;
+            overflow-x: hidden;
+        }
+
+        .gc-chat-row {
             width: 100%;
             display: flex;
             align-items: center;
-            gap: 11px;
-            padding: 10px 14px;
-            text-align: left;
-            background: transparent;
+            gap: 10px;
+            padding: 9px 11px;
             border: none;
-            border-bottom: 1px solid var(--wa-border);
+            border-bottom: 1px solid var(--gc-border);
+            background: transparent;
+            text-align: left;
             cursor: pointer;
             color: inherit;
+            min-width: 0;
             transition: background 0.12s ease;
         }
 
-        .wa-chat-item:hover {
-            background: var(--wa-bg-hover);
+        .gc-chat-row:last-child {
+            border-bottom: none;
         }
 
-        .wa-chat-item.active {
-            background: var(--wa-bg-active);
+        .gc-chat-row:hover {
+            background: var(--gc-hover);
         }
 
-        .wa-avatar {
-            width: 42px;
-            height: 42px;
+        .gc-chat-row.active {
+            background: var(--gc-active);
+        }
+
+        .gc-avatar {
+            width: 36px;
+            height: 36px;
             border-radius: 9999px;
-            flex-shrink: 0;
+            background: var(--gc-accent-soft);
+            color: var(--gc-accent-ink);
+            font-size: 13px;
+            font-weight: 700;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-weight: 700;
-            font-size: 14px;
-            color: #ffffff;
-            letter-spacing: 0.02em;
+            flex-shrink: 0;
         }
 
-        .wa-avatar-sm {
-            width: 38px;
-            height: 38px;
-            font-size: 13px;
-        }
-
-        .wa-chat-meta {
+        .gc-row-body {
             flex: 1;
             min-width: 0;
         }
 
-        .wa-chat-row {
+        .gc-row-top {
             display: flex;
+            align-items: center;
             justify-content: space-between;
-            align-items: baseline;
             gap: 6px;
+            min-width: 0;
         }
 
-        .wa-chat-name {
-            font-size: 14px;
+        .gc-row-name {
+            font-size: 13px;
             font-weight: 600;
-            color: var(--wa-text);
+            color: var(--gc-ink);
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
         }
 
-        .wa-group-pill {
-            font-size: 9.5px;
-            font-weight: 700;
-            padding: 1px 5px;
-            border-radius: 4px;
-            background: rgba(0, 168, 132, 0.14);
-            color: var(--wa-accent);
-            letter-spacing: 0.03em;
-            flex-shrink: 0;
-        }
-
-        .wa-chat-time {
+        .gc-row-date {
             font-size: 11px;
-            color: var(--wa-text-muted);
-            flex-shrink: 0;
-        }
-
-        .wa-chat-time.unread {
-            color: var(--wa-accent);
-            font-weight: 600;
-        }
-
-        .wa-chat-preview {
-            font-size: 12.5px;
-            color: var(--wa-text-muted);
+            color: var(--gc-muted);
+            white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            white-space: nowrap;
-            margin-top: 2px;
         }
 
-        .wa-chat-sub {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-top: 4px;
-            font-size: 11px;
-            color: var(--wa-text-muted);
-        }
-
-        .wa-unread-badge {
-            min-width: 19px;
-            height: 19px;
-            padding: 0 6px;
+        .gc-unread {
+            min-width: 18px;
+            height: 18px;
+            padding: 0 5px;
             border-radius: 9999px;
-            background: var(--wa-accent);
+            background: var(--gc-accent);
             color: #ffffff;
-            font-size: 10.5px;
+            font-size: 10px;
             font-weight: 700;
             display: inline-flex;
             align-items: center;
             justify-content: center;
+            flex-shrink: 0;
         }
 
-        .wa-main {
+        .gc-left-foot {
+            padding: 8px 14px;
+            font-size: 11.5px;
+            color: var(--gc-muted);
             display: flex;
-            flex-direction: column;
-            min-height: 0;
-            background: var(--wa-bg-chat);
-        }
-
-        .wa-main-header {
-            padding: 10px 16px;
-            background: var(--wa-bg-header);
-            border-bottom: 1px solid var(--wa-border);
-            display: flex;
-            flex-wrap: wrap;
             justify-content: space-between;
             align-items: center;
-            gap: 10px;
+            flex-shrink: 0;
         }
 
-        .wa-header-info {
+        /* Right Chat Card */
+        .gc-head {
+            padding: 11px 16px;
+            border-bottom: 1px solid var(--gc-border);
             display: flex;
             align-items: center;
-            gap: 11px;
+            justify-content: space-between;
+            gap: 10px;
+            flex-shrink: 0;
             min-width: 0;
         }
 
-        .wa-header-controls {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 8px;
+        .gc-head-id {
+            min-width: 0;
+            flex: 1;
         }
 
-        .wa-select {
-            padding: 6px 10px;
-            border-radius: 8px;
-            border: 1px solid var(--wa-border);
-            background: var(--wa-bg-input);
-            color: var(--wa-text);
-            font-size: 12.5px;
-            outline: none;
+        .gc-head-name {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--gc-ink);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .gc-head-sub {
+            font-size: 11.5px;
+            color: var(--gc-muted);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .gc-head-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+
+        .gc-toolbar {
+            padding: 9px 16px;
+            border-bottom: 1px solid var(--gc-border);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-shrink: 0;
+            min-width: 0;
+        }
+
+        .gc-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            color: var(--gc-muted);
+            cursor: pointer;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .gc-toggle input {
+            accent-color: var(--gc-accent);
             cursor: pointer;
         }
 
-        .wa-messages {
+        /* Inner bordered message frame (matches GOWA) */
+        .gc-thread-frame {
             flex: 1;
             min-height: 0;
+            margin: 12px 16px 8px;
+            border: 1px solid var(--gc-border);
+            border-radius: 12px;
+            background: var(--gc-canvas);
             overflow-y: auto;
-            padding: 16px 6%;
+            overflow-x: hidden;
+            padding: 14px 16px;
             display: flex;
             flex-direction: column;
-            gap: 6px;
-            background-color: var(--wa-bg-chat);
-            background-image: radial-gradient(var(--wa-bg-chat-dot) 1.25px, transparent 1.25px);
-            background-size: 20px 20px;
+            gap: 10px;
         }
 
-        .wa-day-divider {
+        .gc-day {
             display: flex;
             justify-content: center;
-            margin: 8px 0 6px;
+            margin: 4px 0;
         }
 
-        .wa-day-pill {
-            background: var(--wa-bg-pill);
-            color: var(--wa-text-muted);
+        .gc-day span {
             font-size: 11px;
             font-weight: 600;
-            padding: 4px 12px;
-            border-radius: 8px;
-            box-shadow: 0 1px 0.5px rgba(11, 20, 26, 0.1);
+            padding: 3px 11px;
+            border-radius: 9999px;
+            background: var(--gc-muted-bg);
+            color: var(--gc-muted);
         }
 
-        .wa-msg-row {
+        .gc-msg {
             display: flex;
             flex-direction: column;
+            min-width: 0;
+            max-width: 100%;
         }
 
-        .wa-msg-row.out {
+        .gc-msg.out {
             align-items: flex-end;
         }
 
-        .wa-msg-row.in {
+        .gc-msg.in {
             align-items: flex-start;
         }
 
-        .wa-bubble {
-            position: relative;
-            max-width: min(68%, 540px);
-            padding: 7px 9px 6px;
-            border-radius: 9px;
+        .gc-bubble {
+            max-width: min(74%, 560px);
+            padding: 9px 13px 7px;
+            border-radius: 13px;
             font-size: 13.5px;
-            line-height: 1.45;
-            color: var(--wa-text);
-            box-shadow: var(--wa-shadow-bubble);
+            line-height: 1.48;
             word-break: break-word;
+            overflow-wrap: anywhere;
+            box-sizing: border-box;
         }
 
-        .wa-bubble.in {
-            background: var(--wa-bg-in);
-            border-top-left-radius: 2px;
+        .gc-bubble.in {
+            background: var(--gc-in-bg);
+            border: 1px solid var(--gc-in-border);
         }
 
-        .wa-bubble.out {
-            background: var(--wa-bg-out);
-            border-top-right-radius: 2px;
+        .gc-bubble.out {
+            background: var(--gc-out-bg);
+            border: 1px solid var(--gc-out-border);
         }
 
-        .wa-bubble.sticker {
+        .gc-bubble.sticker {
             background: transparent;
-            box-shadow: none;
+            border: none;
             padding: 2px;
         }
 
-        .wa-bubble.revoked {
-            border: 1px dashed var(--wa-danger);
+        .gc-bubble.revoked {
+            border: 1px dashed var(--gc-danger);
         }
 
-        .wa-sender {
+        .gc-sender {
             font-size: 11.5px;
             font-weight: 700;
-            color: var(--wa-accent);
-            margin-bottom: 2px;
+            color: var(--gc-accent-ink);
+            margin-bottom: 3px;
         }
 
-        .wa-quote {
-            padding: 5px 8px;
-            margin-bottom: 5px;
-            border-left: 3px solid var(--wa-accent);
-            border-radius: 6px;
-            background: var(--wa-bg-quote);
+        .gc-quote {
+            padding: 6px 10px;
+            margin-bottom: 6px;
+            border-radius: 8px;
+            border-left: 3px solid var(--gc-accent);
+            background: var(--gc-quote-bg);
             font-size: 12px;
+            color: var(--gc-ink);
         }
 
-        .wa-quote-label {
+        .gc-quote-sender {
             font-size: 11px;
             font-weight: 700;
-            color: var(--wa-accent);
+            color: var(--gc-accent-ink);
             margin-bottom: 1px;
         }
 
-        .wa-revoked-tag {
-            font-size: 10.5px;
-            font-weight: 700;
-            color: var(--wa-danger);
-            text-transform: uppercase;
-            margin-bottom: 3px;
-            letter-spacing: 0.02em;
-        }
-
-        .wa-media-img {
+        .gc-media-img {
             display: block;
             max-width: 100%;
-            max-height: 280px;
-            border-radius: 7px;
+            max-height: 240px;
+            border-radius: 8px;
             object-fit: cover;
-            background: rgba(0, 0, 0, 0.06);
         }
 
-        .wa-media-sticker {
+        .gc-media-sticker {
             display: block;
-            max-width: 148px;
-            max-height: 148px;
+            max-width: 136px;
+            max-height: 136px;
             object-fit: contain;
         }
 
-        .wa-media-video {
-            display: block;
-            max-width: 100%;
-            max-height: 280px;
-            border-radius: 7px;
-        }
-
-        .wa-media-audio {
-            display: block;
-            width: 240px;
-            max-width: 100%;
-            height: 36px;
-        }
-
-        .wa-doc-card {
+        .gc-msg-meta {
             display: flex;
-            align-items: center;
-            gap: 9px;
-            padding: 8px 10px;
-            border-radius: 7px;
-            background: var(--wa-bg-quote);
-            text-decoration: none;
-            color: inherit;
-            margin-bottom: 4px;
-            font-size: 12.5px;
-            font-weight: 600;
-        }
-
-        .wa-msg-footer {
-            display: flex;
+            flex-wrap: wrap;
             align-items: center;
             justify-content: flex-end;
             gap: 6px;
-            margin-top: 3px;
+            margin-top: 5px;
             font-size: 10.5px;
-            color: var(--wa-text-muted);
+            color: var(--gc-muted);
         }
 
-        .wa-msg-actions {
+        .gc-actions {
             display: inline-flex;
+            flex-wrap: wrap;
             align-items: center;
-            gap: 6px;
+            gap: 4px;
             margin-right: auto;
-            opacity: 0.88;
-            transition: opacity 0.15s ease;
         }
 
-        .wa-bubble:hover .wa-msg-actions {
-            opacity: 1;
-        }
-
-        .wa-action-btn {
-            background: rgba(128, 128, 128, 0.12);
-            border: none;
-            border-radius: 5px;
+        .gc-act {
+            background: var(--gc-muted-bg);
+            border: 1px solid var(--gc-border);
+            border-radius: 6px;
             padding: 1px 6px;
-            cursor: pointer;
             font-size: 10.5px;
             font-weight: 600;
-            color: var(--wa-text-muted);
+            color: var(--gc-muted);
+            cursor: pointer;
+            line-height: 1.5;
         }
 
-        .wa-action-btn:hover {
-            background: rgba(14, 116, 144, 0.16);
-            color: var(--wa-text);
+        .gc-act:hover {
+            border-color: var(--gc-accent);
+            color: var(--gc-accent-ink);
         }
 
-        .wa-action-btn.danger:hover {
-            color: var(--wa-danger);
+        .gc-act.danger:hover {
+            border-color: var(--gc-danger);
+            color: var(--gc-danger);
         }
 
-        .wa-reactions {
+        .gc-reactions {
             display: flex;
             flex-wrap: wrap;
             gap: 3px;
-            margin-top: -5px;
-            margin-bottom: 4px;
-            padding: 0 6px;
-            position: relative;
-            z-index: 2;
+            margin-top: 3px;
         }
 
-        .wa-reaction-pill {
-            font-size: 12px;
+        .gc-reaction {
+            font-size: 11.5px;
             padding: 1px 6px;
             border-radius: 9999px;
-            background: var(--wa-bg-in);
-            border: 1px solid var(--wa-border);
-            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+            background: var(--gc-card);
+            border: 1px solid var(--gc-border);
         }
 
-        .wa-composer {
-            padding: 10px 14px;
-            background: var(--wa-bg-header);
-            border-top: 1px solid var(--wa-border);
+        .gc-thread-status {
+            padding: 0 16px 6px;
+            font-size: 11.5px;
+            color: var(--gc-muted);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-shrink: 0;
+        }
+
+        /* Slim Composer */
+        .gc-composer {
+            padding: 8px 16px 12px;
             display: flex;
             flex-direction: column;
             gap: 7px;
+            flex-shrink: 0;
         }
 
-        .wa-reply-banner {
+        .gc-banner {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 10px;
-            padding: 7px 10px;
-            background: var(--wa-bg-input);
-            border-left: 4px solid var(--wa-accent);
+            gap: 8px;
+            padding: 6px 10px;
             border-radius: 8px;
-            font-size: 12.5px;
+            border-left: 3px solid var(--gc-accent);
+            background: var(--gc-muted-bg);
+            font-size: 12px;
         }
 
-        .wa-composer-row {
+        .gc-composer-bar {
             display: flex;
-            align-items: flex-end;
-            gap: 8px;
-        }
-
-        .wa-icon-btn {
-            width: 40px;
-            height: 40px;
-            border-radius: 9999px;
-            border: none;
-            background: transparent;
-            color: var(--wa-text-muted);
-            display: inline-flex;
             align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            flex-shrink: 0;
-            transition: background 0.15s ease, color 0.15s ease;
+            gap: 8px;
+            min-width: 0;
         }
 
-        .wa-icon-btn:hover {
-            background: var(--wa-bg-hover);
-            color: var(--wa-text);
-        }
-
-        .wa-textarea {
+        .gc-compose-input {
             flex: 1;
-            min-height: 42px;
-            max-height: 120px;
-            padding: 10px 14px;
-            border-radius: 10px;
-            border: 1px solid var(--wa-border);
-            background: var(--wa-bg-input);
-            color: var(--wa-text);
-            font-size: 13.5px;
-            line-height: 1.4;
-            resize: vertical;
+            min-width: 0;
+            padding: 8px 14px;
+            border-radius: 9999px;
+            border: 1px solid var(--gc-border-strong);
+            background: var(--gc-card);
+            color: var(--gc-ink);
+            font-size: 13px;
             outline: none;
         }
 
-        .wa-textarea:focus {
-            border-color: var(--wa-accent);
+        .gc-compose-input:focus {
+            border-color: var(--gc-accent);
         }
 
-        .wa-send-btn {
-            width: 42px;
-            height: 42px;
+        .gc-send {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 8px 16px;
             border-radius: 9999px;
             border: none;
-            background: var(--wa-accent);
+            background: var(--gc-accent);
             color: #ffffff;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
+            font-size: 13px;
+            font-weight: 600;
             cursor: pointer;
             flex-shrink: 0;
-            transition: background 0.15s ease, transform 0.1s ease;
         }
 
-        .wa-send-btn:hover {
-            background: var(--wa-accent-hover);
+        .gc-send:hover {
+            background: var(--gc-accent-hover);
         }
 
-        .wa-send-btn:active {
-            transform: scale(0.95);
-        }
-
-        .wa-composer-meta {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 8px;
-            font-size: 12px;
-            color: var(--wa-text-muted);
-        }
-
-        .wa-url-input {
-            flex: 1;
-            min-width: 180px;
-            padding: 5px 10px;
-            border-radius: 7px;
-            border: 1px solid var(--wa-border);
-            background: var(--wa-bg-input);
-            color: var(--wa-text);
-            font-size: 12px;
-            outline: none;
-        }
-
-        .wa-empty {
+        .gc-empty {
             flex: 1;
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            padding: 32px;
+            gap: 8px;
+            padding: 24px;
             text-align: center;
-            color: var(--wa-text-muted);
-            gap: 10px;
+            color: var(--gc-muted);
+            font-size: 13px;
         }
     </style>
 
@@ -703,192 +618,166 @@
         $tz = config('wagateway.display_timezone', 'Asia/Jakarta');
         $conversationsList = $this->conversations;
         $totalUnread = (int) $conversationsList->sum('unread_count');
-        $avatarColors = ['#00a884', '#0284c7', '#7c3aed', '#db2777', '#ea580c', '#0d9488', '#4f46e5', '#059669'];
-        $makeInitials = function (?string $name, string $fallback): string {
+        $makeInitial = function (?string $name, string $fallback): string {
             $source = trim((string) ($name ?: $fallback));
-            $parts = preg_split('/\s+/', $source) ?: [];
-            if (count($parts) >= 2) {
-                return mb_strtoupper(mb_substr($parts[0], 0, 1) . mb_substr($parts[1], 0, 1));
-            }
-            return mb_strtoupper(mb_substr($source, 0, 2));
+            return mb_strtoupper(mb_substr($source, 0, 1));
         };
-        $pickColor = function (string $key) use ($avatarColors): string {
-            return $avatarColors[abs(crc32($key)) % count($avatarColors)];
+        $formatDate = function ($dt) use ($tz): string {
+            if (! $dt) {
+                return '';
+            }
+            return $dt->copy()->timezone($tz)->format('d M Y, H:i');
         };
     @endphp
 
-    <div class="wa-inbox" wire:poll.6s>
-        <div class="wa-shell">
-            {{-- Left Sidebar: Conversation List --}}
-            <aside class="wa-sidebar">
-                <div class="wa-sidebar-header">
-                    <div class="wa-sidebar-title">
-                        <span>Chats</span>
-                        @if ($totalUnread > 0)
-                            <span class="wa-badge-count">{{ $totalUnread }}</span>
-                        @endif
-                    </div>
-                    <a href="{{ \App\Filament\App\Pages\TeamAgents::getUrl() }}" class="wa-header-link">
-                        Kelola CS
-                    </a>
-                </div>
-
-                <div class="wa-search-box">
-                    <div class="wa-search-wrap">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--wa-text-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <div class="gc-root" wire:poll.6s>
+        <div class="gc-grid">
+            {{-- LEFT FLOATING CARD: Chats List --}}
+            <aside class="gc-card gc-left">
+                <div class="gc-left-top">
+                    <div class="gc-search">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--gc-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
                             <circle cx="11" cy="11" r="8"></circle>
                             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                         </svg>
-                        <input
-                            type="text"
-                            class="wa-search-input"
-                            wire:model.live.debounce.300ms="search"
-                            placeholder="Cari nama, grup, atau nomor..."
-                        />
+                        <input type="text" wire:model.live.debounce.300ms="search" placeholder="Cari percakapan..." />
                     </div>
 
-                    <div class="wa-filters">
-                        @foreach ([
-                            'all' => 'Semua',
-                            'mine' => 'Saya',
-                            'unassigned' => 'Belum ada CS',
-                            'groups' => 'Grup',
-                            'open' => 'Open',
-                            'resolved' => 'Selesai',
-                        ] as $key => $label)
-                            <button
-                                type="button"
-                                wire:click="$set('filter', '{{ $key }}')"
-                                class="wa-chip {{ $filter === $key ? 'active' : '' }}"
-                            >
-                                {{ $label }}
-                            </button>
-                        @endforeach
+                    <div class="gc-left-controls">
+                        <select class="gc-pill-select" wire:model.live="filter">
+                            <option value="all">Semua chat</option>
+                            <option value="mine">Ditugaskan ke saya</option>
+                            <option value="unassigned">Belum ada CS</option>
+                            <option value="groups">Grup saja</option>
+                            <option value="open">Status: Open</option>
+                            <option value="resolved">Status: Selesai</option>
+                        </select>
+                        <a href="{{ \App\Filament\App\Pages\TeamAgents::getUrl() }}" class="gc-pill-btn">
+                            Kelola CS
+                        </a>
                     </div>
                 </div>
 
-                <div class="wa-chat-list">
+                <div class="gc-list-wrap">
                     @forelse ($conversationsList as $conv)
                         @php
                             $convName = $conv->contact_name ?: $conv->phone_number;
-                            $convInitials = $makeInitials($conv->contact_name, $conv->phone_number);
-                            $convBg = $pickColor($conv->phone_number);
                         @endphp
                         <button
                             type="button"
                             wire:key="conv-{{ $conv->id }}"
                             wire:click="selectConversation('{{ $conv->id }}')"
-                            class="wa-chat-item {{ $selectedConversationId === $conv->id ? 'active' : '' }}"
+                            class="gc-chat-row {{ $selectedConversationId === $conv->id ? 'active' : '' }}"
                         >
-                            <div class="wa-avatar" style="background: {{ $convBg }};">
-                                {{ $convInitials }}
-                            </div>
-
-                            <div class="wa-chat-meta">
-                                <div class="wa-chat-row">
-                                    <span class="wa-chat-name">
-                                        <span style="overflow: hidden; text-overflow: ellipsis;">{{ $convName }}</span>
-                                        @if ($conv->is_group)
-                                            <span class="wa-group-pill">GRUP</span>
-                                        @endif
-                                    </span>
-                                    <span class="wa-chat-time {{ $conv->unread_count > 0 ? 'unread' : '' }}">
-                                        {{ $conv->last_message_at?->copy()->timezone($tz)->isToday() ? $conv->last_message_at->copy()->timezone($tz)->format('H:i') : ($conv->last_message_at?->copy()->timezone($tz)->isYesterday() ? 'Kemarin' : $conv->last_message_at?->copy()->timezone($tz)->format('d/m/y') ?? '') }}
-                                    </span>
-                                </div>
-
-                                <div class="wa-chat-preview">
-                                    @if ($conv->last_message_direction === 'outbound')
-                                        <span style="color: var(--wa-tick-muted); font-weight: 700;">&#10003;&#10003;</span>
+                            <div class="gc-avatar">{{ $makeInitial($conv->contact_name, $conv->phone_number) }}</div>
+                            <div class="gc-row-body">
+                                <div class="gc-row-top">
+                                    <span class="gc-row-name">{{ $convName }}</span>
+                                    @if ($conv->unread_count > 0)
+                                        <span class="gc-unread">{{ $conv->unread_count }}</span>
                                     @endif
-                                    {{ $conv->last_message_preview ?? 'Belum ada pesan' }}
                                 </div>
-
-                                <div class="wa-chat-sub">
-                                    <span>{{ $conv->assignedUser?->name ?? 'Belum ada CS' }} &bull; {{ $conv->device?->name ?? '-' }}</span>
-                                    <span style="display: inline-flex; align-items: center; gap: 6px;">
-                                        @if ($conv->unread_count > 0)
-                                            <span class="wa-unread-badge">{{ $conv->unread_count }}</span>
-                                        @endif
-                                        <span>{{ ucfirst($conv->status) }}</span>
-                                    </span>
+                                <div class="gc-row-date">
+                                    {{ $formatDate($conv->last_message_at) }}
+                                    @if ($conv->is_group) &bull; Grup @endif
                                 </div>
                             </div>
                         </button>
                     @empty
-                        <div style="padding: 36px 20px; text-align: center; font-size: 13px; color: var(--wa-text-muted);">
-                            Belum ada percakapan pada filter ini.
-                        </div>
+                        <div class="gc-empty">Belum ada percakapan.</div>
                     @endforelse
+                </div>
+
+                <div class="gc-left-foot">
+                    <span>{{ $conversationsList->count() }} percakapan</span>
+                    @if ($totalUnread > 0)
+                        <span style="color: var(--gc-accent-ink); font-weight: 600;">{{ $totalUnread }} belum dibaca</span>
+                    @endif
                 </div>
             </aside>
 
-            {{-- Right Pane: Active Chat Thread --}}
-            <section class="wa-main">
+            {{-- RIGHT FLOATING CARD: Active Thread --}}
+            <section class="gc-card gc-right">
                 @if ($this->selectedConversation)
                     @php
                         $active = $this->selectedConversation;
                         $activeName = $active->contact_name ?: $active->phone_number;
-                        $activeInitials = $makeInitials($active->contact_name, $active->phone_number);
-                        $activeBg = $pickColor($active->phone_number);
-                        $threadMessages = \App\Models\Message::query()
+                        $allThreadQuery = \App\Models\Message::query()
                             ->with('user')
                             ->where('tenant_id', $active->tenant_id)
                             ->where('device_id', $active->device_id)
                             ->where(function ($q) use ($active): void {
                                 $q->where('conversation_id', $active->id)
                                     ->orWhere('phone_number', $active->phone_number);
-                            })
-                            ->orderBy('created_at')
-                            ->get();
-                        $messagesByWaId = $threadMessages->whereNotNull('wa_message_id')->keyBy('wa_message_id');
+                            });
+
+                        $allThreadMessages = (clone $allThreadQuery)->orderBy('created_at')->get();
+                        $messagesByWaId = $allThreadMessages->whereNotNull('wa_message_id')->keyBy('wa_message_id');
+
+                        $threadMessages = $allThreadMessages;
+                        $tSearch = trim($threadSearch);
+                        if ($tSearch !== '') {
+                            $needle = mb_strtolower($tSearch);
+                            $threadMessages = $threadMessages->filter(fn ($m) => str_contains(mb_strtolower((string) $m->body), $needle) || str_contains(mb_strtolower((string) $m->media_filename), $needle));
+                        }
+                        if ($mediaOnly) {
+                            $threadMessages = $threadMessages->filter(fn ($m) => in_array($m->type, ['image', 'video', 'audio', 'document', 'sticker'], true) || $m->hasMedia());
+                        }
                         $lastDateKey = null;
                     @endphp
 
-                    <header class="wa-main-header">
-                        <div class="wa-header-info">
-                            <div class="wa-avatar wa-avatar-sm" style="background: {{ $activeBg }};">
-                                {{ $activeInitials }}
+                    <header class="gc-head">
+                        <div class="gc-head-id">
+                            <div class="gc-head-name">
+                                <span>{{ $activeName }}</span>
+                                @if ($active->is_group)
+                                    <span class="gw-badge gw-badge-info">GRUP</span>
+                                @endif
                             </div>
-                            <div style="min-width: 0;">
-                                <div class="wa-chat-name" style="font-size: 15px;">
-                                    <span>{{ $activeName }}</span>
-                                    @if ($active->is_group)
-                                        <span class="wa-group-pill">GRUP</span>
-                                    @endif
-                                </div>
-                                <div style="font-size: 12px; color: var(--wa-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                                    {{ $active->phone_number }} &bull; {{ $active->device?->name ?? '-' }}
-                                </div>
+                            <div class="gc-head-sub">
+                                {{ $active->phone_number }} &bull; {{ $active->device?->name ?? '-' }}
                             </div>
                         </div>
 
-                        <div class="wa-header-controls">
-                            <select class="wa-select" wire:change="assignAgent($event.target.value)">
-                                <option value="">Belum Ditugaskan</option>
+                        <div class="gc-head-actions">
+                            <select class="gc-pill-select" style="flex: 0 0 auto; max-width: 165px;" wire:change="assignAgent($event.target.value)">
+                                <option value="">Belum ada CS</option>
                                 @foreach ($this->agents as $agent)
                                     <option value="{{ $agent->id }}" @selected($active->assigned_user_id === $agent->id)>
                                         CS: {{ $agent->name }}
                                     </option>
                                 @endforeach
                             </select>
-
-                            <select class="wa-select" wire:change="changeStatus($event.target.value)">
+                            <select class="gc-pill-select" style="flex: 0 0 auto;" wire:change="changeStatus($event.target.value)">
                                 <option value="open" @selected($active->status === 'open')>Open</option>
                                 <option value="pending" @selected($active->status === 'pending')>Pending</option>
-                                <option value="resolved" @selected($active->status === 'resolved')>Resolved</option>
+                                <option value="resolved" @selected($active->status === 'resolved')>Selesai</option>
                             </select>
                         </div>
                     </header>
 
+                    <div class="gc-toolbar">
+                        <div class="gc-search" style="flex: 1;">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--gc-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                            <input type="text" wire:model.live.debounce.250ms="threadSearch" placeholder="Cari pesan..." />
+                        </div>
+                        <label class="gc-toggle">
+                            <input type="checkbox" wire:model.live="mediaOnly" />
+                            <span>Media saja</span>
+                        </label>
+                    </div>
+
                     <div
-                        class="wa-messages"
+                        class="gc-thread-frame"
                         wire:key="thread-{{ $active->id }}"
                         x-data="{
                             lastHeight: 0,
                             scrollBottom(force = false) {
                                 const el = this.$el;
-                                const nearBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) < 180;
+                                const nearBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) < 160;
                                 if (force || nearBottom) {
                                     el.scrollTop = el.scrollHeight;
                                 }
@@ -896,7 +785,7 @@
                             },
                             init() {
                                 this.$nextTick(() => this.scrollBottom(true));
-                                setTimeout(() => this.scrollBottom(true), 180);
+                                setTimeout(() => this.scrollBottom(true), 200);
                                 const obs = new MutationObserver(() => {
                                     if (this.$el.scrollHeight !== this.lastHeight) {
                                         this.scrollBottom(false);
@@ -909,14 +798,14 @@
                     >
                         @forelse ($threadMessages as $msg)
                             @php
-                                $msgLocalTime = $msg->created_at?->copy()->timezone($tz);
-                                $dateKey = $msgLocalTime?->toDateString();
+                                $msgLocal = $msg->created_at?->copy()->timezone($tz);
+                                $dateKey = $msgLocal?->toDateString();
                                 $showDay = $dateKey !== null && $dateKey !== $lastDateKey;
-                                if ($showDay && $msgLocalTime) {
+                                if ($showDay && $msgLocal) {
                                     $lastDateKey = $dateKey;
-                                    $dayLabel = $msgLocalTime->isToday()
+                                    $dayLabel = $msgLocal->isToday()
                                         ? 'Hari ini'
-                                        : ($msgLocalTime->isYesterday() ? 'Kemarin' : $msgLocalTime->translatedFormat('d M Y'));
+                                        : ($msgLocal->isYesterday() ? 'Kemarin' : $msgLocal->translatedFormat('d M Y'));
                                 } else {
                                     $dayLabel = null;
                                 }
@@ -928,86 +817,77 @@
                                 $reactionValues = (! empty($meta['reactions']) && is_array($meta['reactions']))
                                     ? array_filter($meta['reactions'], fn ($v) => is_string($v) && $v !== '')
                                     : [];
-                                $quotedText = ! empty($meta['reply_text']) ? (string) $meta['reply_text'] : null;
-                                $quotedSender = ! empty($meta['reply_sender']) ? (string) $meta['reply_sender'] : 'Balasan';
-                                if ($quotedText === null && ! empty($meta['quoted_message_id']) && $messagesByWaId->has($meta['quoted_message_id'])) {
+
+                                $quotedText = ! empty($meta['reply_text'])
+                                    ? (string) $meta['reply_text']
+                                    : (! empty($meta['quoted_text']) ? (string) $meta['quoted_text'] : null);
+                                $quotedSender = ! empty($meta['reply_sender'])
+                                    ? (string) $meta['reply_sender']
+                                    : (! empty($meta['quoted_sender']) ? (string) $meta['quoted_sender'] : 'Balasan');
+
+                                if (! empty($meta['quoted_message_id']) && $messagesByWaId->has($meta['quoted_message_id'])) {
                                     $refMsg = $messagesByWaId->get($meta['quoted_message_id']);
-                                    $quotedText = \Illuminate\Support\Str::limit((string) ($refMsg->body ?: "[{$refMsg->type}]"), 90);
+                                    if ($quotedText === null) {
+                                        $quotedText = \Illuminate\Support\Str::limit((string) ($refMsg->body ?: "[{$refMsg->type}]"), 120);
+                                    }
                                     $quotedSender = $refMsg->direction === 'outbound' ? 'Anda' : ($refMsg->sender_name ?: $refMsg->phone_number);
                                 }
+
                                 $isVideo = $mediaUrl && ($msg->type === 'video' || str_starts_with(strtolower((string) $msg->media_mime), 'video/'));
                                 $isAudio = $mediaUrl && ($msg->type === 'audio' || str_starts_with(strtolower((string) $msg->media_mime), 'audio/'));
                             @endphp
 
                             @if ($showDay && $dayLabel)
-                                <div class="wa-day-divider">
-                                    <span class="wa-day-pill">{{ $dayLabel }}</span>
-                                </div>
+                                <div class="gc-day"><span>{{ $dayLabel }}</span></div>
                             @endif
 
-                            <div class="wa-msg-row {{ $isOutbound ? 'out' : 'in' }}" wire:key="msg-{{ $msg->id }}">
-                                <div class="wa-bubble {{ $isOutbound ? 'out' : 'in' }} {{ $isSticker ? 'sticker' : '' }} {{ $msg->is_revoked ? 'revoked' : '' }}">
+                            <div class="gc-msg {{ $isOutbound ? 'out' : 'in' }}" wire:key="msg-{{ $msg->id }}">
+                                <div class="gc-bubble {{ $isOutbound ? 'out' : 'in' }} {{ $isSticker ? 'sticker' : '' }} {{ $msg->is_revoked ? 'revoked' : '' }}">
                                     @if ($isOutbound && $msg->user)
-                                        <div class="wa-sender">{{ $msg->user->name }}</div>
+                                        <div class="gc-sender">{{ $msg->user->name }}</div>
                                     @elseif (! $isOutbound && $active->is_group && $msg->sender_name)
-                                        <div class="wa-sender" style="color: {{ $pickColor($msg->sender_name) }};">{{ $msg->sender_name }}</div>
+                                        <div class="gc-sender">{{ $msg->sender_name }}</div>
                                     @endif
 
                                     @if ($msg->is_revoked)
-                                        <div class="wa-revoked-tag">
-                                            Dihapus pengirim {{ $msg->revoked_at ? '(' . $msg->revoked_at->format('H:i') . ')' : '' }}
+                                        <div style="font-size: 10.5px; font-weight: 700; color: var(--gc-danger); text-transform: uppercase; margin-bottom: 3px;">
+                                            Dihapus pengirim {{ $msg->revoked_at ? '(' . $msg->revoked_at->copy()->timezone($tz)->format('H:i') . ')' : '' }}
                                         </div>
                                     @endif
 
                                     @if ($quotedText)
-                                        <div class="wa-quote">
-                                            <div class="wa-quote-label">{{ $quotedSender }}</div>
+                                        <div class="gc-quote">
+                                            <div class="gc-quote-sender">{{ $quotedSender }}</div>
                                             <div>{{ $quotedText }}</div>
                                         </div>
                                     @endif
 
                                     @if ($isSticker)
                                         <a href="{{ $mediaUrl }}" target="_blank" rel="noopener noreferrer" style="display: block;">
-                                            <img
-                                                src="{{ $mediaUrl }}"
-                                                alt="Sticker"
-                                                loading="lazy"
-                                                onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';"
-                                                class="wa-media-sticker"
-                                            />
-                                            <span style="display: none; font-size: 12px; font-style: italic; color: var(--wa-text-muted);">[Sticker tidak tersedia]</span>
+                                            <img src="{{ $mediaUrl }}" alt="Sticker" loading="lazy" onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';" class="gc-media-sticker" />
+                                            <span style="display: none; font-size: 12px; font-style: italic; color: var(--gc-muted);">[Sticker tidak tersedia]</span>
                                         </a>
                                     @elseif ($mediaUrl && $msg->isImage())
                                         <a href="{{ $mediaUrl }}" target="_blank" rel="noopener noreferrer" style="display: block; margin-bottom: {{ $msg->body ? '5px' : '0' }};">
-                                            <img
-                                                src="{{ $mediaUrl }}"
-                                                alt="{{ $msg->media_filename ?: 'Gambar' }}"
-                                                loading="lazy"
-                                                onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';"
-                                                class="wa-media-img"
-                                            />
-                                            <span style="display: none; font-size: 12px; font-style: italic; color: var(--wa-text-muted);">[Gambar tidak tersedia]</span>
+                                            <img src="{{ $mediaUrl }}" alt="{{ $msg->media_filename ?: 'Gambar' }}" loading="lazy" onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';" class="gc-media-img" />
+                                            <span style="display: none; font-size: 12px; font-style: italic; color: var(--gc-muted);">[Gambar tidak tersedia]</span>
                                         </a>
                                     @elseif ($isVideo)
-                                        <video controls preload="metadata" class="wa-media-video" style="margin-bottom: {{ $msg->body ? '5px' : '0' }};">
+                                        <video controls preload="metadata" style="max-width: 100%; max-height: 240px; border-radius: 8px; margin-bottom: {{ $msg->body ? '5px' : '0' }};">
                                             <source src="{{ $mediaUrl }}" type="{{ $msg->media_mime ?: 'video/mp4' }}">
                                         </video>
                                     @elseif ($isAudio)
-                                        <audio controls preload="metadata" class="wa-media-audio">
+                                        <audio controls preload="metadata" style="width: 230px; max-width: 100%; height: 34px;">
                                             <source src="{{ $mediaUrl }}" type="{{ $msg->media_mime ?: 'audio/ogg' }}">
                                         </audio>
                                     @elseif ($mediaUrl)
-                                        <a href="{{ $mediaUrl }}" target="_blank" rel="noopener noreferrer" class="wa-doc-card">
-                                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--wa-accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                                                <polyline points="14 2 14 8 20 8"></polyline>
-                                            </svg>
-                                            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ $msg->media_filename ?: 'Dokumen' }}</span>
+                                        <a href="{{ $mediaUrl }}" target="_blank" rel="noopener noreferrer" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; background: var(--gc-quote-bg); font-size: 12.5px; font-weight: 600; text-decoration: none; color: inherit; margin-bottom: 4px;">
+                                            &#128196; {{ $msg->media_filename ?: 'Dokumen' }}
                                         </a>
                                     @elseif ($msg->type === 'sticker')
-                                        <div style="font-size: 12.5px; font-style: italic; color: var(--wa-text-muted);">[Sticker]</div>
+                                        <div style="font-size: 12.5px; font-style: italic; color: var(--gc-muted);">[Sticker]</div>
                                     @elseif ($msg->type === 'image')
-                                        <div style="font-size: 12.5px; font-style: italic; color: var(--wa-text-muted);">[Gambar]</div>
+                                        <div style="font-size: 12.5px; font-style: italic; color: var(--gc-muted);">[Gambar]</div>
                                     @elseif ($msg->type === 'location')
                                         <div style="font-size: 12.5px; font-weight: 600;">&#128205; {{ $msg->body ?: 'Lokasi dibagikan' }}</div>
                                     @elseif ($msg->type === 'contact')
@@ -1018,18 +898,18 @@
                                         <div style="white-space: pre-wrap;">{{ $msg->body }}</div>
                                     @endif
 
-                                    <div class="wa-msg-footer">
+                                    <div class="gc-msg-meta">
                                         @if ($msg->wa_message_id && ! $msg->is_revoked)
-                                            <div class="wa-msg-actions">
-                                                <button type="button" wire:click="setReplyTo('{{ $msg->id }}')" class="wa-action-btn" title="Balas pesan">Balas</button>
-                                                <button type="button" wire:click="startForward('{{ $msg->id }}')" class="wa-action-btn" title="Teruskan pesan">Teruskan</button>
-                                                <button type="button" wire:click="reactToMessage('{{ $msg->id }}', '👍')" class="wa-action-btn" title="Reaksi Jempol">👍</button>
-                                                <button type="button" wire:click="reactToMessage('{{ $msg->id }}', '❤️')" class="wa-action-btn" title="Reaksi Hati">❤️</button>
+                                            <div class="gc-actions">
+                                                <button type="button" wire:click="setReplyTo('{{ $msg->id }}')" class="gc-act">Balas</button>
+                                                <button type="button" wire:click="startForward('{{ $msg->id }}')" class="gc-act">Teruskan</button>
+                                                <button type="button" wire:click="reactToMessage('{{ $msg->id }}', '👍')" class="gc-act">👍</button>
+                                                <button type="button" wire:click="reactToMessage('{{ $msg->id }}', '❤️')" class="gc-act">❤️</button>
                                                 @if ($isOutbound && $msg->type === 'text')
-                                                    <button type="button" wire:click="startEdit('{{ $msg->id }}')" class="wa-action-btn" title="Edit pesan">Edit</button>
+                                                    <button type="button" wire:click="startEdit('{{ $msg->id }}')" class="gc-act">Edit</button>
                                                 @endif
                                                 @if ($isOutbound)
-                                                    <button type="button" wire:click="revokeMessage('{{ $msg->id }}')" class="wa-action-btn danger" title="Hapus untuk semua">Hapus</button>
+                                                    <button type="button" wire:click="revokeMessage('{{ $msg->id }}')" class="gc-act danger">Hapus</button>
                                                 @endif
                                             </div>
                                         @endif
@@ -1037,191 +917,137 @@
                                         @if (! empty($meta['edited']))
                                             <span style="font-style: italic;">diedit</span>
                                         @endif
-
-                                        <span style="white-space: nowrap;">{{ $msgLocalTime?->format('H:i') }}</span>
-
+                                        <span>{{ $msgLocal?->format('d M Y, H:i') }}</span>
                                         @if ($isOutbound)
                                             @if ($msg->status === 'read')
-                                                <span title="Dibaca" style="color: var(--wa-tick-read); font-weight: 700; letter-spacing: -2px; padding-right: 2px;">&#10003;&#10003;</span>
+                                                <span style="color: #0284c7; font-weight: 700;">&#10003;&#10003;</span>
                                             @elseif ($msg->status === 'delivered')
-                                                <span title="Terkirim ke HP" style="color: var(--wa-tick-muted); font-weight: 700; letter-spacing: -2px; padding-right: 2px;">&#10003;&#10003;</span>
+                                                <span style="font-weight: 700;">&#10003;&#10003;</span>
                                             @elseif ($msg->status === 'sent')
-                                                <span title="Terkirim ke server WA" style="color: var(--wa-tick-muted); font-weight: 700;">&#10003;</span>
+                                                <span style="font-weight: 700;">&#10003;</span>
                                             @elseif ($msg->status === 'failed')
-                                                <span title="{{ $msg->error_message ?: 'Gagal kirim' }}" style="color: var(--wa-danger); font-weight: 800;">!</span>
-                                            @else
-                                                <span title="{{ ucfirst($msg->status) }}" style="color: var(--wa-tick-muted);">&#9201;</span>
+                                                <span title="{{ $msg->error_message }}" style="color: var(--gc-danger); font-weight: 800;">!</span>
                                             @endif
                                         @endif
                                     </div>
                                 </div>
 
                                 @if ($reactionValues !== [])
-                                    <div class="wa-reactions">
+                                    <div class="gc-reactions">
                                         @foreach (array_count_values($reactionValues) as $emoji => $count)
-                                            <span class="wa-reaction-pill">{{ $emoji }}{{ $count > 1 ? ' ' . $count : '' }}</span>
+                                            <span class="gc-reaction">{{ $emoji }}{{ $count > 1 ? ' ' . $count : '' }}</span>
                                         @endforeach
                                     </div>
                                 @endif
                             </div>
                         @empty
-                            <div class="wa-empty">
-                                <div style="font-size: 13.5px;">Belum ada riwayat pesan pada percakapan ini.</div>
-                            </div>
+                            <div class="gc-empty">Belum ada pesan yang cocok.</div>
                         @endforelse
                     </div>
 
+                    <div class="gc-thread-status">
+                        <span>{{ $threadMessages->count() }} pesan ditampilkan</span>
+                        <span>Zona waktu: GMT+7 (WIB)</span>
+                    </div>
+
+                    {{-- COMPOSER --}}
                     @if ($forwardingMessageId)
-                        <form wire:submit="submitForward" class="wa-composer">
-                            <div class="wa-reply-banner" style="border-left-color: #3b82f6;">
-                                <span><strong style="color: #2563eb;">Teruskan pesan</strong> — pilih percakapan atau ketik nomor/JID grup</span>
-                                <button type="button" wire:click="cancelForward" class="wa-action-btn danger" style="font-size: 12px; font-weight: 700;">Batal</button>
+                        <form wire:submit="submitForward" class="gc-composer">
+                            <div class="gc-banner">
+                                <span><strong>Teruskan pesan</strong> — pilih percakapan atau ketik nomor/JID grup</span>
+                                <button type="button" wire:click="cancelForward" class="gc-act danger">Batal</button>
                             </div>
-                            <select class="wa-select" wire:change="$set('forwardTo', $event.target.value)">
-                                <option value="">-- Pilih Cepat dari Daftar Percakapan --</option>
-                                @foreach ($conversationsList as $fc)
-                                    <option value="{{ $fc->phone_number }}">{{ $fc->contact_name ?: $fc->phone_number }} ({{ $fc->phone_number }})</option>
-                                @endforeach
-                            </select>
-                            <div class="wa-composer-row">
-                                <input
-                                    type="text"
-                                    wire:model="forwardTo"
-                                    class="wa-url-input"
-                                    placeholder="081234567890 atau 1203630xxxx@g.us"
-                                    required
-                                    style="padding: 10px 12px; font-size: 13px;"
-                                />
-                                <button type="submit" class="wa-send-btn" title="Teruskan sekarang">
-                                    <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
-                                        <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"></path>
-                                    </svg>
-                                </button>
+                            <div class="gc-composer-bar">
+                                <select class="gc-pill-select" style="max-width: 240px;" wire:change="$set('forwardTo', $event.target.value)">
+                                    <option value="">-- Pilih dari chat --</option>
+                                    @foreach ($conversationsList as $fc)
+                                        <option value="{{ $fc->phone_number }}">{{ $fc->contact_name ?: $fc->phone_number }}</option>
+                                    @endforeach
+                                </select>
+                                <input type="text" wire:model="forwardTo" class="gc-compose-input" placeholder="081234567890 atau @g.us" required />
+                                <button type="submit" class="gc-send">Kirim</button>
                             </div>
                         </form>
                     @elseif ($editingMessageId)
-                        <form wire:submit="saveEdit" class="wa-composer">
-                            <div class="wa-reply-banner" style="border-left-color: #f59e0b;">
-                                <span><strong style="color: #d97706;">Mengedit pesan terkirim</strong></span>
-                                <button type="button" wire:click="cancelEdit" class="wa-action-btn danger" style="font-size: 13px; font-weight: 700;">Batal</button>
+                        <form wire:submit="saveEdit" class="gc-composer">
+                            <div class="gc-banner" style="border-left-color: #d97706;">
+                                <span><strong>Mengedit pesan terkirim</strong></span>
+                                <button type="button" wire:click="cancelEdit" class="gc-act danger">Batal</button>
                             </div>
-                            <div class="wa-composer-row">
-                                <textarea
-                                    wire:model="editingText"
-                                    rows="2"
-                                    class="wa-textarea"
-                                    placeholder="Tulis teks revisi..."
-                                    required
-                                ></textarea>
-                                <button type="submit" class="wa-send-btn" title="Simpan edit">
-                                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                                        <polyline points="20 6 9 17 4 12"></polyline>
-                                    </svg>
-                                </button>
+                            <div class="gc-composer-bar">
+                                <input type="text" wire:model="editingText" class="gc-compose-input" placeholder="Tulis teks revisi..." required />
+                                <button type="submit" class="gc-send">Simpan</button>
                             </div>
                         </form>
                     @else
-                    <form wire:submit="sendReply" class="wa-composer">
-                        @if ($specialPanel !== '')
-                            <div style="padding: 10px; border-radius: 9px; background: var(--wa-bg-input); border: 1px solid var(--wa-border); display: flex; flex-direction: column; gap: 8px;">
-                                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700;">
-                                    <span>
-                                        @if ($specialPanel === 'location') Kirim Lokasi (GPS)
-                                        @elseif ($specialPanel === 'contact') Kirim Kontak (vCard)
-                                        @else Buat Polling
-                                        @endif
-                                    </span>
-                                    <button type="button" wire:click="toggleSpecialPanel('{{ $specialPanel }}')" class="wa-action-btn danger" style="font-weight: 700;">Tutup</button>
+                        <form wire:submit="sendReply" class="gc-composer">
+                            @if ($specialPanel !== '')
+                                <div style="padding: 8px 10px; border-radius: 10px; border: 1px solid var(--gc-border); background: var(--gc-muted-bg); display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
+                                    @if ($specialPanel === 'location')
+                                        <input type="text" wire:model="locLat" class="gc-compose-input" style="max-width: 130px; padding: 5px 10px;" placeholder="Latitude" />
+                                        <input type="text" wire:model="locLng" class="gc-compose-input" style="max-width: 130px; padding: 5px 10px;" placeholder="Longitude" />
+                                        <input type="text" wire:model="locName" class="gc-compose-input" style="padding: 5px 10px;" placeholder="Nama tempat" />
+                                    @elseif ($specialPanel === 'contact')
+                                        <input type="text" wire:model="contactName" class="gc-compose-input" style="padding: 5px 10px;" placeholder="Nama kontak" />
+                                        <input type="text" wire:model="contactPhone" class="gc-compose-input" style="padding: 5px 10px;" placeholder="0812xxxx" />
+                                    @elseif ($specialPanel === 'poll')
+                                        <input type="text" wire:model="pollQuestion" class="gc-compose-input" style="padding: 5px 10px;" placeholder="Pertanyaan poll" />
+                                        <input type="text" wire:model="pollOptions" class="gc-compose-input" style="padding: 5px 10px;" placeholder="Opsi pisah ; (Ya; Tidak)" />
+                                    @endif
+                                    <button type="button" wire:click="sendSpecialMessage" class="gc-pill-btn active">Kirim</button>
+                                    <button type="button" wire:click="toggleSpecialPanel('{{ $specialPanel }}')" class="gc-act danger">Tutup</button>
                                 </div>
-
-                                @if ($specialPanel === 'location')
-                                    <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;">
-                                        <input type="text" wire:model="locLat" class="wa-url-input" style="min-width: 0;" placeholder="Lat (-6.2088)" />
-                                        <input type="text" wire:model="locLng" class="wa-url-input" style="min-width: 0;" placeholder="Lng (106.8456)" />
-                                        <input type="text" wire:model="locName" class="wa-url-input" style="min-width: 0;" placeholder="Nama tempat" />
-                                    </div>
-                                @elseif ($specialPanel === 'contact')
-                                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
-                                        <input type="text" wire:model="contactName" class="wa-url-input" style="min-width: 0;" placeholder="Nama kontak" />
-                                        <input type="text" wire:model="contactPhone" class="wa-url-input" style="min-width: 0;" placeholder="0812xxxx" />
-                                    </div>
-                                @elseif ($specialPanel === 'poll')
-                                    <input type="text" wire:model="pollQuestion" class="wa-url-input" placeholder="Pertanyaan polling..." />
-                                    <input type="text" wire:model="pollOptions" class="wa-url-input" placeholder="Opsi dipisah ; (cth: Ya; Tidak; Mungkin)" />
-                                @endif
-
-                                <div style="display: flex; justify-content: flex-end;">
-                                    <button type="button" wire:click="sendSpecialMessage" class="wa-chip active" style="padding: 5px 14px;">Kirim Sekarang</button>
-                                </div>
-                            </div>
-                        @endif
-                        @if ($replyToWaId)
-                            <div class="wa-reply-banner">
-                                <div style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                                    <strong style="color: var(--wa-accent);">Membalas:</strong> {{ $replyToPreview }}
-                                </div>
-                                <button type="button" wire:click="cancelReply" class="wa-action-btn danger" style="font-size: 14px; font-weight: 700;">&times;</button>
-                            </div>
-                        @endif
-
-                        <div class="wa-composer-row">
-                            <label class="wa-icon-btn" title="Lampirkan file">
-                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
-                                </svg>
-                                <input
-                                    type="file"
-                                    wire:model="attachment"
-                                    style="display: none;"
-                                    accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip"
-                                />
-                            </label>
-
-                            <textarea
-                                wire:model="replyText"
-                                rows="1"
-                                class="wa-textarea"
-                                placeholder="Ketik pesan..."
-                            ></textarea>
-
-                            <button type="submit" class="wa-send-btn" title="Kirim pesan">
-                                <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
-                                    <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"></path>
-                                </svg>
-                            </button>
-                        </div>
-
-                        <div class="wa-composer-meta">
-                            <button type="button" wire:click="toggleSpecialPanel('location')" class="wa-chip {{ $specialPanel === 'location' ? 'active' : '' }}">Lokasi</button>
-                            <button type="button" wire:click="toggleSpecialPanel('contact')" class="wa-chip {{ $specialPanel === 'contact' ? 'active' : '' }}">Kontak</button>
-                            <button type="button" wire:click="toggleSpecialPanel('poll')" class="wa-chip {{ $specialPanel === 'poll' ? 'active' : '' }}">Poll</button>
-                            @if ($attachment)
-                                <span style="display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 9999px; background: var(--wa-bg-input); border: 1px solid var(--wa-border);">
-                                    <span>{{ method_exists($attachment, 'getClientOriginalName') ? $attachment->getClientOriginalName() : 'File terpilih' }}</span>
-                                    <button type="button" wire:click="$set('attachment', null)" class="wa-action-btn danger" style="font-weight: 700;">&times;</button>
-                                </span>
                             @endif
-                            <input
-                                type="url"
-                                wire:model="replyMediaUrl"
-                                class="wa-url-input"
-                                placeholder="Atau tempel URL gambar / dokumen opsional..."
-                            />
+
+                            @if ($showExtraComposer)
+                                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
+                                    <label class="gc-pill-btn">
+                                        &#128206; File
+                                        <input type="file" wire:model="attachment" style="display: none;" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip" />
+                                    </label>
+                                    <button type="button" wire:click="toggleSpecialPanel('location')" class="gc-pill-btn {{ $specialPanel === 'location' ? 'active' : '' }}">Lokasi</button>
+                                    <button type="button" wire:click="toggleSpecialPanel('contact')" class="gc-pill-btn {{ $specialPanel === 'contact' ? 'active' : '' }}">Kontak</button>
+                                    <button type="button" wire:click="toggleSpecialPanel('poll')" class="gc-pill-btn {{ $specialPanel === 'poll' ? 'active' : '' }}">Poll</button>
+                                    <input type="url" wire:model="replyMediaUrl" class="gc-compose-input" style="padding: 5px 10px; min-width: 170px;" placeholder="Atau tempel URL media..." />
+                                </div>
+                            @endif
+
+                            @if ($replyToWaId)
+                                <div class="gc-banner">
+                                    <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                                        <strong>Membalas:</strong> {{ $replyToPreview }}
+                                    </span>
+                                    <button type="button" wire:click="cancelReply" class="gc-act danger">Batal</button>
+                                </div>
+                            @endif
+
+                            @if ($attachment)
+                                <div class="gc-banner">
+                                    <span>&#128206; {{ method_exists($attachment, 'getClientOriginalName') ? $attachment->getClientOriginalName() : 'File terpilih' }}</span>
+                                    <button type="button" wire:click="$set('attachment', null)" class="gc-act danger">Hapus</button>
+                                </div>
+                            @endif
+
+                            <div class="gc-composer-bar">
+                                <button type="button" wire:click="$toggle('showExtraComposer')" class="gc-pill-btn {{ $showExtraComposer ? 'active' : '' }}" title="Lampiran, Lokasi, Kontak, Poll" style="padding: 8px 11px;">+</button>
+                                <input type="text" wire:model="replyText" class="gc-compose-input" placeholder="Ketik pesan..." />
+                                <button type="submit" class="gc-send">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                                        <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"></path>
+                                    </svg>
+                                    <span>Kirim</span>
+                                </button>
+                            </div>
+
                             @error('attachment')
-                                <span style="color: var(--wa-danger); font-weight: 600;">{{ $message }}</span>
+                                <div style="color: var(--gc-danger); font-size: 11.5px; font-weight: 600;">{{ $message }}</div>
                             @enderror
-                        </div>
-                    </form>
+                        </form>
                     @endif
                 @else
-                    <div class="wa-empty">
-                        <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="var(--wa-accent)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.7;">
-                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-                        </svg>
-                        <div style="font-size: 16px; font-weight: 700; color: var(--wa-text);">Shared Inbox</div>
-                        <div style="font-size: 13px; max-width: 320px;">
-                            Pilih percakapan di sebelah kiri untuk membaca riwayat pesan, melihat gambar/dokumen, dan membalas pelanggan.
-                        </div>
+                    <div class="gc-empty">
+                        <div style="font-size: 15px; font-weight: 700; color: var(--gc-ink);">Pilih Percakapan</div>
+                        <div>Pilih chat di panel kiri untuk melihat riwayat pesan, kutipan balasan, media, dan membalas pelanggan.</div>
                     </div>
                 @endif
             </section>

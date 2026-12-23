@@ -1536,7 +1536,7 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 			groupName = m.getCachedGroupName(sess.client, rawChatJID)
 		}
 
-		quotedMessageID := extractQuotedMessageID(innerMsg)
+		quotedMessageID, quotedSender, quotedText := extractQuotedInfo(innerMsg)
 
 		payload := map[string]any{
 			"wa_message_id": string(evt.Info.ID),
@@ -1556,6 +1556,12 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 		}
 		if quotedMessageID != "" {
 			payload["quoted_message_id"] = quotedMessageID
+		}
+		if quotedSender != "" {
+			payload["quoted_sender"] = quotedSender
+		}
+		if quotedText != "" {
+			payload["quoted_text"] = quotedText
 		}
 		if mediaBase64 != "" {
 			payload["media_base64"] = mediaBase64
@@ -2100,25 +2106,52 @@ func unwrapMessage(msg *waE2E.Message) *waE2E.Message {
 	return msg
 }
 
-func extractQuotedMessageID(msg *waE2E.Message) string {
+func extractQuotedInfo(msg *waE2E.Message) (stanzaID, sender, preview string) {
 	msg = unwrapMessage(msg)
 	if msg == nil {
-		return ""
+		return "", "", ""
 	}
+	var ci *waE2E.ContextInfo
 	switch {
 	case msg.GetExtendedTextMessage().GetContextInfo() != nil:
-		return msg.GetExtendedTextMessage().GetContextInfo().GetStanzaID()
+		ci = msg.GetExtendedTextMessage().GetContextInfo()
 	case msg.GetImageMessage().GetContextInfo() != nil:
-		return msg.GetImageMessage().GetContextInfo().GetStanzaID()
+		ci = msg.GetImageMessage().GetContextInfo()
 	case msg.GetVideoMessage().GetContextInfo() != nil:
-		return msg.GetVideoMessage().GetContextInfo().GetStanzaID()
+		ci = msg.GetVideoMessage().GetContextInfo()
 	case msg.GetDocumentMessage().GetContextInfo() != nil:
-		return msg.GetDocumentMessage().GetContextInfo().GetStanzaID()
+		ci = msg.GetDocumentMessage().GetContextInfo()
 	case msg.GetAudioMessage().GetContextInfo() != nil:
-		return msg.GetAudioMessage().GetContextInfo().GetStanzaID()
+		ci = msg.GetAudioMessage().GetContextInfo()
+	case msg.GetStickerMessage().GetContextInfo() != nil:
+		ci = msg.GetStickerMessage().GetContextInfo()
 	default:
-		return ""
+		return "", "", ""
 	}
+
+	stanzaID = ci.GetStanzaID()
+	sender = ci.GetParticipant()
+	if idx := strings.IndexByte(sender, '@'); idx > 0 {
+		sender = sender[:idx]
+	}
+
+	if q := ci.GetQuotedMessage(); q != nil {
+		qInner := unwrapMessage(q)
+		qType, qText, _, qFile, _ := extractInboundContent(qInner)
+		preview = strings.TrimSpace(qText)
+		if preview == "" && qType != "" {
+			if qFile != "" {
+				preview = "[" + qType + "] " + qFile
+			} else {
+				preview = "[" + qType + "]"
+			}
+		}
+		if len([]rune(preview)) > 140 {
+			preview = string([]rune(preview)[:140])
+		}
+	}
+
+	return stanzaID, sender, preview
 }
 
 func (s *ManagedSession) setStatus(status, qr, pairCode string) {

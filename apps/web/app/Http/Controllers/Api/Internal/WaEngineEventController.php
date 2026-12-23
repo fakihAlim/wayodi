@@ -408,6 +408,12 @@ class WaEngineEventController extends Controller
         if (! empty($data['quoted_message_id'])) {
             $inboundMeta['quoted_message_id'] = (string) $data['quoted_message_id'];
         }
+        if (! empty($data['quoted_sender'])) {
+            $inboundMeta['quoted_sender'] = (string) $data['quoted_sender'];
+        }
+        if (! empty($data['quoted_text'])) {
+            $inboundMeta['quoted_text'] = (string) $data['quoted_text'];
+        }
         if (! empty($data['media_id'])) {
             $inboundMeta['media_node_id'] = (string) $data['media_id'];
             $inboundMeta['media_size'] = isset($data['media_size']) ? (int) $data['media_size'] : null;

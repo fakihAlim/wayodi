@@ -35,6 +35,12 @@ class SharedInbox extends Page
 
     public string $search = '';
 
+    public string $threadSearch = '';
+
+    public bool $mediaOnly = false;
+
+    public bool $showExtraComposer = false;
+
     public ?string $selectedConversationId = null;
 
     public string $replyText = '';
@@ -97,10 +103,13 @@ class SharedInbox extends Page
         }
 
         $this->selectedConversationId = $conversation->id;
+        $this->threadSearch = '';
+        $this->mediaOnly = false;
         $this->cancelReply();
         $this->cancelEdit();
         $this->specialPanel = '';
         $this->cancelForward();
+        $this->showExtraComposer = false;
         app(InboxService::class)->markAsRead($conversation);
     }
 
