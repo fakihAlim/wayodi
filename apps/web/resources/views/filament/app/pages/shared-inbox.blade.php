@@ -612,6 +612,44 @@
             color: var(--gc-muted);
             font-size: 13px;
         }
+
+        .wa-text strong {
+            font-weight: 700;
+        }
+        .wa-text em {
+            font-style: italic;
+        }
+        .wa-text del {
+            text-decoration: line-through;
+            opacity: 0.82;
+        }
+        .wa-text code.wa-code {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 0.9em;
+            background: rgba(15, 23, 42, 0.08);
+            padding: 1px 5px;
+            border-radius: 4px;
+        }
+        .dark .wa-text code.wa-code {
+            background: rgba(255, 255, 255, 0.14);
+        }
+        .wa-text pre.wa-pre {
+            margin: 4px 0;
+            padding: 8px 10px;
+            border-radius: 8px;
+            background: rgba(15, 23, 42, 0.07);
+            overflow-x: auto;
+            font-size: 0.86em;
+            white-space: pre-wrap;
+        }
+        .dark .wa-text pre.wa-pre {
+            background: rgba(255, 255, 255, 0.1);
+        }
+        .wa-text a.wa-link {
+            color: var(--gc-accent-ink);
+            text-decoration: underline;
+            word-break: break-all;
+        }
     </style>
 
     @php
@@ -921,7 +959,7 @@
                                     @if ($quotedText)
                                         <div class="gc-quote">
                                             <div class="gc-quote-sender">{{ $quotedSender }}</div>
-                                            <div>{{ $quotedText }}</div>
+                                            <div class="wa-text">{!! \App\Services\WhatsAppFormatter::toHtml($quotedText) !!}</div>
                                         </div>
                                     @endif
 
@@ -958,7 +996,7 @@
                                     @endif
 
                                     @if ($msg->body && ! in_array($msg->type, ['location', 'contact'], true))
-                                        <div style="white-space: pre-wrap;">{{ $msg->body }}</div>
+                                        <div class="wa-text" style="white-space: pre-wrap;">{!! \App\Services\WhatsAppFormatter::toHtml($msg->body) !!}</div>
                                     @endif
 
                                     <div class="gc-msg-meta">
@@ -1077,8 +1115,8 @@
 
                             @if ($replyToWaId)
                                 <div class="gc-banner">
-                                    <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                                        <strong>Membalas:</strong> {{ $replyToPreview }}
+                                    <span class="wa-text" style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                                        <strong>Membalas:</strong> {!! \App\Services\WhatsAppFormatter::toHtml($replyToPreview) !!}
                                     </span>
                                     <button type="button" wire:click="cancelReply" class="gc-act danger">Batal</button>
                                 </div>

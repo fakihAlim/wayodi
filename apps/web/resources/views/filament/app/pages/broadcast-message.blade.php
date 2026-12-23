@@ -256,7 +256,7 @@
                     <div class="gw-field">
                         <span class="gw-label">Contoh Pesan untuk {{ $sampleRecipient['name'] }} ({{ $sampleRecipient['phone'] }})</span>
                         <div style="padding: 1.25rem; border-radius: var(--gw-radius-sm); background: #efeae2; border: 1px solid var(--gw-border);">
-                            <div class="gw-preview-bubble">{{ $previewText }}</div>
+                            <div class="gw-preview-bubble wa-text">{!! \App\Services\WhatsAppFormatter::toHtml($previewText) !!}</div>
                         </div>
                     </div>
 
