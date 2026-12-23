@@ -652,10 +652,35 @@
                             <option value="open">Status: Open</option>
                             <option value="resolved">Status: Selesai</option>
                         </select>
-                        <a href="{{ \App\Filament\App\Pages\TeamAgents::getUrl() }}" class="gc-pill-btn">
-                            Kelola CS
+                        <button type="button" wire:click="toggleNewContactPanel" class="gc-pill-btn {{ $showNewContactPanel ? 'active' : '' }}" title="Tambah kontak & mulai chat">
+                            + Kontak
+                        </button>
+                        <a href="{{ \App\Filament\App\Pages\TeamAgents::getUrl() }}" class="gc-pill-btn" title="Kelola Agen CS">
+                            CS
                         </a>
                     </div>
+
+                    @if ($showNewContactPanel)
+                        @php
+                            $connectedDevices = $this->connectedDevices;
+                        @endphp
+                        <form wire:submit="addNewContact" style="padding: 9px; border-radius: 10px; border: 1px solid var(--gc-border); background: var(--gc-muted-bg); display: flex; flex-direction: column; gap: 6px;">
+                            <div style="font-size: 11.5px; font-weight: 700; color: var(--gc-ink);">Tambah Kontak Baru</div>
+                            <input type="text" wire:model="newContactName" class="gc-compose-input" style="padding: 5px 10px; font-size: 12px;" placeholder="Nama kontak" required />
+                            <input type="text" wire:model="newContactPhone" class="gc-compose-input" style="padding: 5px 10px; font-size: 12px;" placeholder="081234567890" required />
+                            @if ($connectedDevices->count() > 1)
+                                <select wire:model="newContactDeviceId" class="gc-pill-select" style="width: 100%;">
+                                    @foreach ($connectedDevices as $cd)
+                                        <option value="{{ $cd->id }}">{{ $cd->name }}</option>
+                                    @endforeach
+                                </select>
+                            @endif
+                            <div style="display: flex; align-items: center; gap: 6px; justify-content: flex-end;">
+                                <button type="button" wire:click="toggleNewContactPanel" class="gc-act danger" style="padding: 4px 9px;">Batal</button>
+                                <button type="submit" class="gc-send" style="padding: 5px 12px; font-size: 12px;">Simpan &amp; Chat</button>
+                            </div>
+                        </form>
+                    @endif
                 </div>
 
                 <div class="gc-list-wrap">
@@ -740,7 +765,12 @@
                         </div>
 
                         <div class="gc-head-actions">
-                            <select class="gc-pill-select" style="flex: 0 0 auto; max-width: 165px;" wire:change="assignAgent($event.target.value)">
+                            @if (! $active->is_group)
+                                <button type="button" wire:click="toggleEditContactPanel" class="gc-pill-btn {{ $showEditContactPanel ? 'active' : '' }}" title="Simpan atau ubah nama di Buku Kontak">
+                                    {{ $active->contact_id ? 'Ubah Nama' : 'Simpan Kontak' }}
+                                </button>
+                            @endif
+                            <select class="gc-pill-select" style="flex: 0 0 auto; max-width: 150px;" wire:change="assignAgent($event.target.value)">
                                 <option value="">Belum ada CS</option>
                                 @foreach ($this->agents as $agent)
                                     <option value="{{ $agent->id }}" @selected($active->assigned_user_id === $agent->id)>
@@ -755,6 +785,15 @@
                             </select>
                         </div>
                     </header>
+
+                    @if ($showEditContactPanel && ! $active->is_group)
+                        <form wire:submit="saveActiveContact" class="gc-toolbar" style="background: var(--gc-muted-bg);">
+                            <span style="font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--gc-ink);">Nama Kontak:</span>
+                            <input type="text" wire:model="editContactName" class="gc-compose-input" style="padding: 5px 11px; font-size: 12.5px;" placeholder="Masukkan nama untuk {{ $active->phone_number }}" required />
+                            <button type="submit" class="gc-send" style="padding: 5px 13px; font-size: 12px;">Simpan</button>
+                            <button type="button" wire:click="toggleEditContactPanel" class="gc-act danger" style="padding: 4px 9px;">Batal</button>
+                        </form>
+                    @endif
 
                     <div class="gc-toolbar">
                         <div class="gc-search" style="flex: 1;">

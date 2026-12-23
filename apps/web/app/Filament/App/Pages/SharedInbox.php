@@ -3,9 +3,11 @@
 namespace App\Filament\App\Pages;
 
 use App\Models\Conversation;
+use App\Models\Device;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\InboxService;
+use App\Services\PhonebookSyncService;
 use BackedEnum;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
@@ -79,6 +81,18 @@ class SharedInbox extends Page
 
     public string $forwardTo = '';
 
+    public bool $showNewContactPanel = false;
+
+    public string $newContactName = '';
+
+    public string $newContactPhone = '';
+
+    public ?string $newContactDeviceId = null;
+
+    public bool $showEditContactPanel = false;
+
+    public string $editContactName = '';
+
     public function mount(): void
     {
         $first = $this->getConversationsProperty()->first();
@@ -110,7 +124,120 @@ class SharedInbox extends Page
         $this->specialPanel = '';
         $this->cancelForward();
         $this->showExtraComposer = false;
+        $this->showEditContactPanel = false;
+        $this->editContactName = '';
         app(InboxService::class)->markAsRead($conversation);
+    }
+
+    public function toggleNewContactPanel(): void
+    {
+        $this->showNewContactPanel = ! $this->showNewContactPanel;
+        if ($this->showNewContactPanel && ! $this->newContactDeviceId) {
+            $firstDevice = $this->getConnectedDevicesProperty()->first();
+            $this->newContactDeviceId = $firstDevice?->id;
+        }
+    }
+
+    public function addNewContact(PhonebookSyncService $syncService): void
+    {
+        $tenant = $this->getTenant();
+        if (! $tenant) {
+            return;
+        }
+
+        $devices = $this->getConnectedDevicesProperty();
+        $device = $this->newContactDeviceId
+            ? Device::query()->with('waNode')->where('tenant_id', $tenant->id)->find($this->newContactDeviceId)
+            : $devices->first();
+
+        if (! $device) {
+            $device = Device::query()->with('waNode')->where('tenant_id', $tenant->id)->first();
+        }
+
+        try {
+            $result = $syncService->addOrUpdateContact(
+                tenant: $tenant,
+                device: $device,
+                name: $this->newContactName,
+                phone: $this->newContactPhone,
+                ensureConversation: $device !== null,
+            );
+
+            $this->newContactName = '';
+            $this->newContactPhone = '';
+            $this->showNewContactPanel = false;
+
+            if ($result['conversation']) {
+                $this->selectedConversationId = $result['conversation']->id;
+            }
+
+            $body = $result['engine_synced']
+                ? 'Kontak tersimpan di aplikasi dan disinkronkan ke engine WA.'
+                : 'Kontak tersimpan di aplikasi.';
+
+            Notification::make()
+                ->title('Kontak disimpan: ' . $result['contact']->name)
+                ->body($body)
+                ->success()
+                ->send();
+        } catch (Throwable $e) {
+            Notification::make()
+                ->title('Gagal menambah kontak')
+                ->body($e->getMessage())
+                ->danger()
+                ->send();
+        }
+    }
+
+    public function toggleEditContactPanel(): void
+    {
+        $conversation = $this->getSelectedConversationProperty();
+        if (! $conversation || $conversation->is_group) {
+            return;
+        }
+
+        $this->showEditContactPanel = ! $this->showEditContactPanel;
+        if ($this->showEditContactPanel) {
+            $this->editContactName = (string) ($conversation->contact_name ?: '');
+        }
+    }
+
+    public function saveActiveContact(PhonebookSyncService $syncService): void
+    {
+        $tenant = $this->getTenant();
+        $conversation = $this->getSelectedConversationProperty();
+        if (! $tenant || ! $conversation || $conversation->is_group) {
+            return;
+        }
+
+        try {
+            $result = $syncService->addOrUpdateContact(
+                tenant: $tenant,
+                device: $conversation->device,
+                name: $this->editContactName,
+                phone: $conversation->phone_number,
+                ensureConversation: false,
+            );
+
+            $this->showEditContactPanel = false;
+            $this->editContactName = '';
+
+            $body = $result['engine_synced']
+                ? 'Nama kontak diperbarui di Buku Kontak, percakapan, dan engine WA.'
+                : 'Nama kontak diperbarui di Buku Kontak dan percakapan.';
+
+            Notification::make()
+                ->title('Kontak disimpan: ' . $result['contact']->name)
+                ->body($body)
+                ->success()
+                ->send();
+        } catch (Throwable $e) {
+            Notification::make()
+                ->title('Gagal menyimpan kontak')
+                ->body($e->getMessage())
+                ->danger()
+                ->send();
+        }
     }
 
     public function toggleSpecialPanel(string $panel): void
@@ -538,6 +665,21 @@ class SharedInbox extends Page
         }
 
         return $tenant->users()->orderBy('users.name')->get();
+    }
+
+    public function getConnectedDevicesProperty(): Collection
+    {
+        $tenant = $this->getTenant();
+        if (! $tenant) {
+            return collect();
+        }
+
+        return Device::query()
+            ->with('waNode')
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'connected')
+            ->orderBy('name')
+            ->get();
     }
 
     protected function getTenant(): ?Tenant

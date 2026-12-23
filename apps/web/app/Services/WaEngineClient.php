@@ -325,6 +325,40 @@ class WaEngineClient
         return $resp->json('data') ?? [];
     }
 
+    public function listContacts(Device $device, bool $savedOnly = true): array
+    {
+        $node = $this->resolveNode($device);
+        $resp = $this->requestForNode($node, 25)->get("/sessions/{$device->id}/contacts", [
+            'saved_only' => $savedOnly ? 'true' : 'false',
+        ]);
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal mengambil kontak phonebook dari WhatsApp.');
+        }
+
+        return $resp->json('data') ?? [];
+    }
+
+    public function saveContact(Device $device, string $phone, string $name): array
+    {
+        $node = $this->resolveNode($device);
+        $normalized = PhoneNormalizer::normalize($phone);
+        if ($normalized === null) {
+            throw new RuntimeException('Format nomor kontak tidak valid.');
+        }
+
+        $resp = $this->requestForNode($node, 15)->post("/sessions/{$device->id}/contacts", [
+            'phone' => $normalized,
+            'name' => trim($name),
+        ]);
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal menyimpan kontak ke engine WhatsApp.');
+        }
+
+        return $resp->json('data') ?? [];
+    }
+
     public function checkNumbers(Device $device, array $numbers): array
     {
         $node = $this->resolveNode($device);

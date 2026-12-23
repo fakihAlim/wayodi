@@ -112,6 +112,17 @@ type AvatarInfo struct {
 	ID  string `json:"id,omitempty"`
 }
 
+type PhonebookContact struct {
+	JID          string `json:"jid"`
+	Phone        string `json:"phone"`
+	Name         string `json:"name"`
+	FullName     string `json:"full_name,omitempty"`
+	FirstName    string `json:"first_name,omitempty"`
+	BusinessName string `json:"business_name,omitempty"`
+	PushName     string `json:"push_name,omitempty"`
+	IsSaved      bool   `json:"is_saved"`
+}
+
 type cachedGroupName struct {
 	name      string
 	expiresAt time.Time
@@ -1186,6 +1197,171 @@ func (m *Manager) GetAvatar(ctx context.Context, deviceID, rawJID string) (Avata
 	return info, nil
 }
 
+func (m *Manager) ListContacts(ctx context.Context, deviceID string, savedOnly bool) ([]PhonebookContact, error) {
+	sess, err := m.getConnectedSession(deviceID)
+	if err != nil {
+		return nil, err
+	}
+
+	cCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	all, err := sess.client.Store.Contacts.GetAllContacts(cCtx)
+	if err != nil {
+		return nil, fmt.Errorf("fetch contacts store: %w", err)
+	}
+
+	byPhone := make(map[string]PhonebookContact, len(all))
+	for key, info := range all {
+		jid := key.ToNonAD()
+		if (jid.Server != types.DefaultUserServer && jid.Server != types.HiddenUserServer) || jid.IsBot() {
+			continue
+		}
+
+		phone := m.resolvePhoneFromJID(sess.client, jid, types.EmptyJID)
+		norm := normalizePhone(phone)
+		if norm == "" {
+			continue
+		}
+
+		fullName := strings.TrimSpace(info.FullName)
+		firstName := strings.TrimSpace(info.FirstName)
+		bizName := strings.TrimSpace(info.BusinessName)
+		pushName := strings.TrimSpace(info.PushName)
+		isSaved := fullName != "" || firstName != ""
+
+		displayName := fullName
+		if displayName == "" {
+			displayName = firstName
+		}
+		if displayName == "" {
+			displayName = bizName
+		}
+		if displayName == "" {
+			displayName = pushName
+		}
+
+		candidate := PhonebookContact{
+			JID:          types.NewJID(norm, types.DefaultUserServer).String(),
+			Phone:        norm,
+			Name:         displayName,
+			FullName:     fullName,
+			FirstName:    firstName,
+			BusinessName: bizName,
+			PushName:     pushName,
+			IsSaved:      isSaved,
+		}
+
+		existing, ok := byPhone[norm]
+		if !ok {
+			byPhone[norm] = candidate
+			continue
+		}
+		// Merge preferring saved phonebook names over push names.
+		if !existing.IsSaved && candidate.IsSaved {
+			if candidate.PushName == "" {
+				candidate.PushName = existing.PushName
+			}
+			if candidate.BusinessName == "" {
+				candidate.BusinessName = existing.BusinessName
+			}
+			byPhone[norm] = candidate
+		} else if existing.Name == "" && candidate.Name != "" {
+			byPhone[norm] = candidate
+		} else {
+			if existing.PushName == "" && candidate.PushName != "" {
+				existing.PushName = candidate.PushName
+			}
+			if existing.BusinessName == "" && candidate.BusinessName != "" {
+				existing.BusinessName = candidate.BusinessName
+			}
+			byPhone[norm] = existing
+		}
+	}
+
+	out := make([]PhonebookContact, 0, len(byPhone))
+	for _, c := range byPhone {
+		if savedOnly && !c.IsSaved {
+			continue
+		}
+		if c.Name == "" {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+func (m *Manager) lookupSavedContactName(ctx context.Context, client *whatsmeow.Client, rawJID types.JID) string {
+	if client == nil || client.Store == nil || client.Store.Contacts == nil {
+		return ""
+	}
+	jid := rawJID.ToNonAD()
+	if jid.IsEmpty() || jid.IsBot() {
+		return ""
+	}
+	cCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+
+	// Try direct JID (may be @s.whatsapp.net or @lid), then PN fallback for @lid.
+	candidates := []types.JID{jid}
+	if jid.Server == types.HiddenUserServer && client.Store.LIDs != nil {
+		if pn, err := client.Store.LIDs.GetPNForLID(cCtx, jid); err == nil && !pn.IsEmpty() {
+			candidates = append(candidates, pn.ToNonAD())
+		}
+	}
+	for _, cand := range candidates {
+		info, err := client.Store.Contacts.GetContact(cCtx, cand)
+		if err != nil {
+			continue
+		}
+		if name := strings.TrimSpace(info.FullName); name != "" {
+			return name
+		}
+		if name := strings.TrimSpace(info.FirstName); name != "" {
+			return name
+		}
+	}
+	return ""
+}
+
+func (m *Manager) SaveContact(ctx context.Context, deviceID, phone, fullName string) (PhonebookContact, error) {
+	sess, err := m.getOrCreateSession(ctx, deviceID)
+	if err != nil {
+		return PhonebookContact{}, err
+	}
+	norm := normalizePhone(phone)
+	if norm == "" {
+		return PhonebookContact{}, errors.New("valid international phone number is required")
+	}
+	fullName = strings.TrimSpace(fullName)
+	if fullName == "" {
+		return PhonebookContact{}, errors.New("contact name is required")
+	}
+
+	firstName := fullName
+	if idx := strings.IndexByte(fullName, ' '); idx > 0 {
+		firstName = fullName[:idx]
+	}
+
+	targetJID := types.NewJID(norm, types.DefaultUserServer)
+	sCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	if err := sess.client.Store.Contacts.PutContactName(sCtx, targetJID, fullName, firstName); err != nil {
+		return PhonebookContact{}, fmt.Errorf("save contact name failed: %w", err)
+	}
+
+	return PhonebookContact{
+		JID:       targetJID.String(),
+		Phone:     norm,
+		Name:      fullName,
+		FullName:  fullName,
+		FirstName: firstName,
+		IsSaved:   true,
+	}, nil
+}
+
 func (m *Manager) CheckNumbers(ctx context.Context, deviceID string, numbers []string) ([]NumberCheckResult, error) {
 	sess, err := m.getConnectedSession(deviceID)
 	if err != nil {
@@ -1537,6 +1713,10 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 		}
 
 		quotedMessageID, quotedSender, quotedText := extractQuotedInfo(innerMsg)
+		savedName := ""
+		if !isFromMe {
+			savedName = m.lookupSavedContactName(context.Background(), sess.client, evt.Info.Sender)
+		}
 
 		payload := map[string]any{
 			"wa_message_id": string(evt.Info.ID),
@@ -1553,6 +1733,9 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 			"mime_type":     mimeType,
 			"filename":      fileName,
 			"received_at":   evt.Info.Timestamp.Unix(),
+		}
+		if savedName != "" {
+			payload["saved_name"] = savedName
 		}
 		if quotedMessageID != "" {
 			payload["quoted_message_id"] = quotedMessageID

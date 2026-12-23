@@ -49,6 +49,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /sessions/{id}/groups/{jid}/invite-link", s.handleGetGroupInviteLink)
 	mux.HandleFunc("POST /sessions/{id}/groups/{jid}/leave", s.handleLeaveGroup)
 	mux.HandleFunc("GET /sessions/{id}/media/{mediaId}", s.handleServeMedia)
+	mux.HandleFunc("GET /sessions/{id}/contacts", s.handleListContacts)
+	mux.HandleFunc("POST /sessions/{id}/contacts", s.handleSaveContact)
 	mux.HandleFunc("GET /sessions/{id}/contacts/{jid}/avatar", s.handleGetAvatar)
 	mux.HandleFunc("POST /sessions/{id}/numbers/check", s.handleCheckNumbers)
 
@@ -505,6 +507,49 @@ func (s *Server) handleServeMedia(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeFile(w, r, filePath)
+}
+
+func (s *Server) handleListContacts(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	savedOnly := r.URL.Query().Get("saved_only") == "true" || r.URL.Query().Get("saved_only") == "1"
+
+	contacts, err := s.manager.ListContacts(r.Context(), id, savedOnly)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"success": false,
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    contacts,
+	})
+}
+
+func (s *Server) handleSaveContact(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	var payload struct {
+		Phone string `json:"phone"`
+		Name  string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid json body"})
+		return
+	}
+
+	contact, err := s.manager.SaveContact(r.Context(), id, payload.Phone, payload.Name)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"success": false, "error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"data":    contact,
+	})
 }
 
 func (s *Server) handleGetAvatar(w http.ResponseWriter, r *http.Request) {

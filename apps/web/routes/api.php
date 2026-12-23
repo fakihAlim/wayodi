@@ -52,4 +52,5 @@ Route::prefix('v1')
 
         Route::get('/contacts', [ContactApiController::class, 'index'])->name('api.v1.contacts.index');
         Route::post('/contacts', [ContactApiController::class, 'store'])->name('api.v1.contacts.store');
+        Route::post('/contacts/sync', [ContactApiController::class, 'sync'])->name('api.v1.contacts.sync');
     });

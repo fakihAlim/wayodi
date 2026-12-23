@@ -4,7 +4,9 @@ namespace App\Filament\App\Resources\ContactResource\Pages;
 
 use App\Exceptions\QuotaExceededException;
 use App\Filament\App\Resources\ContactResource;
+use App\Models\Contact;
 use App\Models\Tenant;
+use App\Services\PhonebookSyncService;
 use App\Services\QuotaGuardService;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
@@ -33,6 +35,13 @@ class CreateContact extends CreateRecord
                 ->send();
 
             throw new Halt();
+        }
+    }
+
+    protected function afterCreate(): void
+    {
+        if ($this->record instanceof Contact) {
+            app(PhonebookSyncService::class)->pushContactToEngine($this->record);
         }
     }
 }

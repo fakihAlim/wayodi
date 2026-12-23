@@ -369,7 +369,15 @@ class WaEngineEventController extends Controller
         $previewText = (string) (($data['text'] ?? '') !== '' ? $data['text'] : $defaultLabel);
 
         $groupName = ! empty($data['group_name']) ? trim((string) $data['group_name']) : null;
-        $senderDisplayName = trim((string) ($data['push_name'] ?? '')) ?: ($senderPhone ?: $contact?->name);
+        $pushName = trim((string) ($data['push_name'] ?? '')) ?: null;
+        $savedName = trim((string) ($data['saved_name'] ?? '')) ?: null;
+        $groupSenderName = ($isGroup && $senderPhone)
+            ? Contact::query()
+                ->where('tenant_id', $device->tenant_id)
+                ->where('phone_number', $senderPhone)
+                ->value('name')
+            : null;
+        $senderDisplayName = $groupSenderName ?: ($contact?->name ?: ($savedName ?: ($pushName ?: $senderPhone)));
 
         $conversation = Conversation::query()->firstOrCreate(
             [
@@ -380,7 +388,7 @@ class WaEngineEventController extends Controller
             [
                 'is_group' => $isGroup,
                 'contact_id' => $contact?->id,
-                'contact_name' => $isGroup ? ($groupName ?: $conversationKey) : ($data['push_name'] ?? $contact?->name),
+                'contact_name' => $isGroup ? ($groupName ?: $conversationKey) : ($contact?->name ?: ($savedName ?: $pushName)),
                 'status' => 'open',
                 'unread_count' => 0,
             ],
@@ -388,7 +396,7 @@ class WaEngineEventController extends Controller
 
         $conversationName = $isGroup
             ? ($groupName ?: $conversation->contact_name ?: $conversationKey)
-            : ($isFromMe ? ($conversation->contact_name ?: $contact?->name) : ($data['push_name'] ?? $contact?->name ?? $conversation->contact_name));
+            : ($contact?->name ?: ($savedName ?: ($isFromMe ? $conversation->contact_name : ($pushName ?: $conversation->contact_name))));
 
         $isNewer = $conversation->last_message_at === null || $receivedAt->greaterThanOrEqualTo($conversation->last_message_at);
 

@@ -6,11 +6,14 @@ use App\Exceptions\QuotaExceededException;
 use App\Http\Controllers\Controller;
 use App\Models\Contact;
 use App\Models\ContactGroup;
+use App\Models\Device;
 use App\Models\Tenant;
+use App\Services\PhonebookSyncService;
 use App\Services\PhoneNormalizer;
 use App\Services\QuotaGuardService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Throwable;
 
 class ContactApiController extends Controller
 {
@@ -53,10 +56,12 @@ class ContactApiController extends Controller
         ]);
     }
 
-    public function store(Request $request, QuotaGuardService $quotaGuard): JsonResponse
+    public function store(Request $request, QuotaGuardService $quotaGuard, PhonebookSyncService $syncService): JsonResponse
     {
         /** @var Tenant $tenant */
         $tenant = $request->attributes->get('tenant');
+        /** @var Device|null $device */
+        $device = $request->attributes->get('device');
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -121,13 +126,50 @@ class ContactApiController extends Controller
             $contact->groups()->syncWithoutDetaching($groupIds);
         }
 
+        $sync = $syncService->pushContactToEngine($contact, $device);
+
         return response()->json([
             'success' => true,
             'data' => [
                 'id' => $contact->id,
                 'name' => $contact->name,
                 'phone_number' => $contact->phone_number,
+                'engine_synced' => $sync['engine_synced'],
             ],
         ], $existing ? 200 : 201);
+    }
+
+    public function sync(Request $request, PhonebookSyncService $syncService): JsonResponse
+    {
+        /** @var Device|null $device */
+        $device = $request->attributes->get('device');
+        if (! $device) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'DEVICE_NOT_FOUND',
+                    'message' => 'Perangkat tidak ditemukan.',
+                ],
+            ], 404);
+        }
+
+        $savedOnly = $request->boolean('saved_only', true);
+
+        try {
+            $summary = $syncService->syncFromDevice($device, $savedOnly);
+
+            return response()->json([
+                'success' => true,
+                'data' => $summary,
+            ]);
+        } catch (Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'error' => [
+                    'code' => 'PHONEBOOK_SYNC_FAILED',
+                    'message' => $e->getMessage(),
+                ],
+            ], 422);
+        }
     }
 }
