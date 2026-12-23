@@ -1,41 +1,34 @@
 <x-filament-panels::page>
-    <form wire:submit="send" class="space-y-6">
-        <x-filament::section>
-            <x-slot name="heading">
-                <div class="flex items-center gap-2">
-                    <x-filament::icon icon="heroicon-o-paper-airplane" class="h-5 w-5 text-emerald-500" />
-                    <span class="text-base font-semibold">Pengiriman Pesan WhatsApp 1-on-1 (Manual)</span>
-                </div>
-            </x-slot>
-            <x-slot name="description">
-                Kirim pesan langsung ke satu nomor tujuan melalui antrean anti-ban dengan status pengiriman terpantau real-time.
-            </x-slot>
+    <div class="gw-page">
+        <p class="gw-subtitle">
+            Kirim pesan langsung ke satu nomor atau grup WhatsApp melalui antrean anti-ban dengan pantauan status real-time.
+        </p>
 
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;">
-                <!-- Perangkat Pengirim -->
+        <form wire:submit="send" class="gw-card">
+            <div class="gw-card-header">
                 <div>
-                    <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
-                        Perangkat Pengirim <span style="color: #ef4444;">*</span>
-                    </label>
-                    <x-filament::input.wrapper>
-                        <x-filament::input.select wire:model.live="deviceId" required>
+                    <h2 class="gw-section-title">Detail Pengiriman</h2>
+                    <p class="gw-section-desc">Mendukung teks, gambar, dokumen, video, audio, stiker, lokasi, kontak, dan polling.</p>
+                </div>
+            </div>
+
+            <div class="gw-card-body">
+                <div class="gw-grid">
+                    <div class="gw-field">
+                        <label class="gw-label">Perangkat Pengirim <span class="gw-req">*</span></label>
+                        <select wire:model.live="deviceId" class="gw-select" required>
                             <option value="">-- Pilih Perangkat Pengirim --</option>
                             @foreach ($this->devices as $dev)
                                 <option value="{{ $dev->id }}">
                                     {{ $dev->name }} ({{ $dev->phone_number ?? 'belum tertaut' }} — {{ strtoupper($dev->status) }})
                                 </option>
                             @endforeach
-                        </x-filament::input.select>
-                    </x-filament::input.wrapper>
-                </div>
+                        </select>
+                    </div>
 
-                <!-- Tipe Pesan -->
-                <div>
-                    <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
-                        Tipe Pesan <span style="color: #ef4444;">*</span>
-                    </label>
-                    <x-filament::input.wrapper>
-                        <x-filament::input.select wire:model.live="messageType">
+                    <div class="gw-field">
+                        <label class="gw-label">Tipe Pesan <span class="gw-req">*</span></label>
+                        <select wire:model.live="messageType" class="gw-select">
                             <option value="text">Pesan Teks Saja</option>
                             <option value="image">Gambar (Image + Caption)</option>
                             <option value="document">Dokumen / PDF / File</option>
@@ -45,31 +38,19 @@
                             <option value="location">Lokasi (GPS Pin)</option>
                             <option value="contact">Kontak (vCard)</option>
                             <option value="poll">Polling / Voting</option>
-                        </x-filament::input.select>
-                    </x-filament::input.wrapper>
-                </div>
+                        </select>
+                    </div>
 
-                <!-- Nomor WhatsApp Tujuan -->
-                <div>
-                    <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
-                        Nomor WhatsApp Tujuan <span style="color: #ef4444;">*</span>
-                    </label>
-                    <x-filament::input.wrapper>
-                        <x-filament::input type="text" wire:model="recipient" placeholder="081234567890 atau 6281234567890" required />
-                    </x-filament::input.wrapper>
-                    <p style="margin-top: 0.25rem; font-size: 0.75rem; color: #9ca3af;">
-                        Format 08... otomatis dinormalisasi ke 62...
-                    </p>
-                </div>
+                    <div class="gw-field">
+                        <label class="gw-label">Nomor Tujuan / JID Grup <span class="gw-req">*</span></label>
+                        <input type="text" wire:model="recipient" class="gw-input" placeholder="081234567890 atau 1203630xxx@g.us" required />
+                        <p class="gw-help">Format <code>08...</code> otomatis dinormalisasi ke <code>62...</code>.</p>
+                    </div>
 
-                <!-- Atau Pilih dari Buku Kontak / Grup WA -->
-                <div>
-                    <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
-                        Atau Pilih Cepat dari Kontak / Grup WA
-                    </label>
-                    <x-filament::input.wrapper>
-                        <x-filament::input.select wire:change="selectContactPhone($event.target.value)">
-                            <option value="">-- Pilih Kontak atau Grup Tersimpan --</option>
+                    <div class="gw-field">
+                        <label class="gw-label">Atau Pilih Cepat dari Kontak / Grup</label>
+                        <select class="gw-select" wire:change="selectContactPhone($event.target.value); $event.target.value = '';">
+                            <option value="">-- Pilih Kontak atau Grup Aktif --</option>
                             @if (! empty($this->groups))
                                 <optgroup label="Grup WhatsApp Aktif">
                                     @foreach ($this->groups as $g)
@@ -82,139 +63,110 @@
                                     <option value="{{ $c->phone_number }}">{{ $c->name }} ({{ $c->phone_number }})</option>
                                 @endforeach
                             </optgroup>
-                        </x-filament::input.select>
-                    </x-filament::input.wrapper>
-                </div>
-
-                <!-- Media Upload / URL (Jika media/dokumen/stiker) -->
-                @if (in_array($messageType, ['image', 'document', 'video', 'audio', 'sticker'], true))
-                    <div>
-                        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
-                            Upload Berkas Media (Maks 16 MB)
-                        </label>
-                        <input type="file" wire:model="uploadedFile"
-                            style="width: 100%; display: block; border-radius: 0.5rem; border: 1px dashed #4b5563; background-color: #111827; color: #9ca3af; padding: 0.5rem 0.75rem; font-size: 0.875rem;" />
+                        </select>
                     </div>
 
-                    <div>
-                        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
-                            Atau Gunakan URL Publik Media
-                        </label>
-                        <x-filament::input.wrapper>
-                            <x-filament::input type="url" wire:model="mediaUrl" placeholder="https://domain.com/file.pdf" />
-                        </x-filament::input.wrapper>
-                    </div>
-                @endif
+                    @if (in_array($messageType, ['image', 'document', 'video', 'audio', 'sticker'], true))
+                        <div class="gw-field">
+                            <label class="gw-label">Upload Berkas Media (Maks 16 MB)</label>
+                            <input type="file" wire:model="uploadedFile" class="gw-file" />
+                        </div>
 
-                @if ($messageType === 'location')
-                    <div>
-                        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">Latitude *</label>
-                        <x-filament::input.wrapper>
-                            <x-filament::input type="text" wire:model="latitude" placeholder="-6.2088" required />
-                        </x-filament::input.wrapper>
-                    </div>
-                    <div>
-                        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">Longitude *</label>
-                        <x-filament::input.wrapper>
-                            <x-filament::input type="text" wire:model="longitude" placeholder="106.8456" required />
-                        </x-filament::input.wrapper>
-                    </div>
-                    <div>
-                        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">Nama Tempat (Opsional)</label>
-                        <x-filament::input.wrapper>
-                            <x-filament::input type="text" wire:model="locationName" placeholder="Kantor Pusat" />
-                        </x-filament::input.wrapper>
-                    </div>
-                    <div>
-                        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">Alamat (Opsional)</label>
-                        <x-filament::input.wrapper>
-                            <x-filament::input type="text" wire:model="locationAddress" placeholder="Jl. Sudirman No. 1" />
-                        </x-filament::input.wrapper>
-                    </div>
-                @elseif ($messageType === 'contact')
-                    <div>
-                        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">Nama Kontak *</label>
-                        <x-filament::input.wrapper>
-                            <x-filament::input type="text" wire:model="contactName" placeholder="CS Utama" required />
-                        </x-filament::input.wrapper>
-                    </div>
-                    <div>
-                        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">Nomor Kontak *</label>
-                        <x-filament::input.wrapper>
-                            <x-filament::input type="text" wire:model="contactPhone" placeholder="081299998888" required />
-                        </x-filament::input.wrapper>
-                    </div>
-                @elseif ($messageType === 'poll')
-                    <div style="grid-column: 1 / -1;">
-                        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">Pertanyaan Polling *</label>
-                        <x-filament::input.wrapper>
-                            <x-filament::input type="text" wire:model="pollQuestion" placeholder="Kapan jadwal meeting minggu ini?" required />
-                        </x-filament::input.wrapper>
-                    </div>
-                    <div style="grid-column: 1 / -1;">
-                        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">Opsi Polling (pisahkan dengan baris baru atau tanda ;) *</label>
-                        <textarea
-                            wire:model="pollOptionsRaw"
-                            rows="3"
-                            required
-                            placeholder="Senin&#10;Rabu&#10;Jumat"
-                            style="width: 100%; display: block; border-radius: 0.5rem; border: 1px solid #374151; background-color: #111827; color: #f3f4f6; padding: 0.75rem 1rem; font-size: 0.875rem;"
-                        ></textarea>
-                    </div>
-                    <div>
-                        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">Maks Pilihan</label>
-                        <x-filament::input.wrapper>
-                            <x-filament::input type="number" min="1" max="12" wire:model="pollSelectableCount" />
-                        </x-filament::input.wrapper>
-                    </div>
-                @else
-                    <!-- Kolom Isi Pesan (FULL WIDTH) -->
-                    <div style="grid-column: 1 / -1;">
-                        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
-                            {{ $messageType === 'text' ? 'Isi Pesan Teks' : 'Caption / Keterangan Media (Opsional)' }} @if ($messageType === 'text') <span style="color: #ef4444;">*</span> @endif
-                        </label>
-                        <textarea
-                            wire:model="textBody"
-                            rows="5"
-                            @if ($messageType === 'text') required @endif
-                            placeholder="Ketik isi pesan WhatsApp di sini..."
-                            style="width: 100%; min-height: 140px; display: block; border-radius: 0.5rem; border: 1px solid #374151; background-color: #111827; color: #f3f4f6; padding: 0.875rem 1rem; font-size: 0.875rem; line-height: 1.6; outline: none; transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;"
-                            onfocus="this.style.borderColor='#10b981'; this.style.boxShadow='0 0 0 2px rgba(16, 185, 129, 0.25)';"
-                            onblur="this.style.borderColor='#374151'; this.style.boxShadow='none';"
-                        ></textarea>
-                    </div>
-                @endif
-
-                <!-- Opsi Lanjutan -->
-                <div style="grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 1.25rem;">
-                    <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: 0.875rem; color: #e5e7eb;">
-                        <input id="simTyping" type="checkbox" wire:model="simulateTyping" class="rounded text-emerald-500 focus:ring-emerald-500" style="border-radius: 4px; width: 1.125rem; height: 1.125rem;" />
-                        <span>Simulasikan <b>"Sedang mengetik..."</b></span>
-                    </label>
-                    @if ($messageType === 'text')
-                        <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: 0.875rem; color: #e5e7eb;">
-                            <input type="checkbox" wire:model="linkPreview" style="border-radius: 4px; width: 1.125rem; height: 1.125rem;" />
-                            <span>Pratinjau tautan otomatis (Link Preview)</span>
-                        </label>
+                        <div class="gw-field">
+                            <label class="gw-label">Atau URL Media Publik</label>
+                            <input type="url" wire:model="mediaUrl" class="gw-input" placeholder="https://domain.com/file.pdf" />
+                        </div>
                     @endif
-                    @if (in_array($messageType, ['image', 'video'], true))
-                        <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: 0.875rem; color: #e5e7eb;">
-                            <input type="checkbox" wire:model="viewOnce" style="border-radius: 4px; width: 1.125rem; height: 1.125rem;" />
-                            <span>Sekali lihat (View Once)</span>
-                        </label>
+
+                    @if ($messageType === 'location')
+                        <div class="gw-field">
+                            <label class="gw-label">Latitude <span class="gw-req">*</span></label>
+                            <input type="text" wire:model="latitude" class="gw-input" placeholder="-6.2088" required />
+                        </div>
+                        <div class="gw-field">
+                            <label class="gw-label">Longitude <span class="gw-req">*</span></label>
+                            <input type="text" wire:model="longitude" class="gw-input" placeholder="106.8456" required />
+                        </div>
+                        <div class="gw-field">
+                            <label class="gw-label">Nama Tempat (Opsional)</label>
+                            <input type="text" wire:model="locationName" class="gw-input" placeholder="Kantor Pusat" />
+                        </div>
+                        <div class="gw-field">
+                            <label class="gw-label">Alamat (Opsional)</label>
+                            <input type="text" wire:model="locationAddress" class="gw-input" placeholder="Jl. Sudirman No. 1" />
+                        </div>
+                    @elseif ($messageType === 'contact')
+                        <div class="gw-field">
+                            <label class="gw-label">Nama Kontak <span class="gw-req">*</span></label>
+                            <input type="text" wire:model="contactName" class="gw-input" placeholder="CS Utama" required />
+                        </div>
+                        <div class="gw-field">
+                            <label class="gw-label">Nomor Kontak <span class="gw-req">*</span></label>
+                            <input type="text" wire:model="contactPhone" class="gw-input" placeholder="081299998888" required />
+                        </div>
+                    @elseif ($messageType === 'poll')
+                        <div class="gw-field gw-span-full">
+                            <label class="gw-label">Pertanyaan Polling <span class="gw-req">*</span></label>
+                            <input type="text" wire:model="pollQuestion" class="gw-input" placeholder="Kapan jadwal meeting minggu ini?" required />
+                        </div>
+                        <div class="gw-field gw-span-full">
+                            <label class="gw-label">Opsi Polling (pisahkan baris baru atau <code>;</code>) <span class="gw-req">*</span></label>
+                            <textarea wire:model="pollOptionsRaw" rows="3" class="gw-textarea" required placeholder="Senin&#10;Rabu&#10;Jumat"></textarea>
+                        </div>
+                        <div class="gw-field">
+                            <label class="gw-label">Maks Pilihan</label>
+                            <input type="number" min="1" max="12" wire:model="pollSelectableCount" class="gw-input" />
+                        </div>
+                    @else
+                        <div class="gw-field gw-span-full">
+                            <label class="gw-label">
+                                {{ $messageType === 'text' ? 'Isi Pesan Teks' : 'Caption / Keterangan Media (Opsional)' }}
+                                @if ($messageType === 'text') <span class="gw-req">*</span> @endif
+                            </label>
+                            <textarea
+                                wire:model="textBody"
+                                rows="5"
+                                class="gw-textarea"
+                                style="min-height: 145px;"
+                                @if ($messageType === 'text') required @endif
+                                placeholder="Ketik isi pesan WhatsApp di sini..."
+                            ></textarea>
+                        </div>
                     @endif
-                    <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: 0.875rem; color: #e5e7eb;">
-                        <input type="checkbox" wire:model="asForward" style="border-radius: 4px; width: 1.125rem; height: 1.125rem;" />
-                        <span>Tandai sebagai pesan diteruskan (Forwarded)</span>
-                    </label>
+
+                    <div class="gw-span-full" style="display: flex; flex-wrap: wrap; gap: 1.25rem; padding-top: 0.25rem;">
+                        <label class="gw-check-row">
+                            <input type="checkbox" wire:model="simulateTyping" />
+                            <span>Simulasikan <strong>"Sedang mengetik..."</strong></span>
+                        </label>
+                        @if ($messageType === 'text')
+                            <label class="gw-check-row">
+                                <input type="checkbox" wire:model="linkPreview" />
+                                <span>Pratinjau tautan otomatis</span>
+                            </label>
+                        @endif
+                        @if (in_array($messageType, ['image', 'video'], true))
+                            <label class="gw-check-row">
+                                <input type="checkbox" wire:model="viewOnce" />
+                                <span>Sekali lihat (View Once)</span>
+                            </label>
+                        @endif
+                        <label class="gw-check-row">
+                            <input type="checkbox" wire:model="asForward" />
+                            <span>Tandai diteruskan (Forwarded)</span>
+                        </label>
+                    </div>
                 </div>
             </div>
 
-            <div style="margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid #1f2937; display: flex; justify-content: flex-end; align-items: center;">
-                <x-filament::button type="submit" size="lg" color="success" icon="heroicon-o-paper-airplane">
-                    Kirim ke Antrean WhatsApp
-                </x-filament::button>
+            <div class="gw-card-footer">
+                <a href="{{ \App\Filament\App\Resources\MessageResource::getUrl('index') }}" class="gw-btn gw-btn-outline">
+                    Lihat Status Pengiriman
+                </a>
+                <button type="submit" class="gw-btn gw-btn-primary">
+                    Kirim ke Antrean &rarr;
+                </button>
             </div>
-        </x-filament::section>
-    </form>
+        </form>
+    </div>
 </x-filament-panels::page>

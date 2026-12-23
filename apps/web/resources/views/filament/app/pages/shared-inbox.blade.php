@@ -17,8 +17,8 @@
             --wa-border: #e9edef;
             --wa-text: #111b21;
             --wa-text-muted: #667781;
-            --wa-accent: #00a884;
-            --wa-accent-hover: #008f72;
+            --wa-accent: #0e7490;
+            --wa-accent-hover: #0c627a;
             --wa-tick-read: #53bdeb;
             --wa-tick-muted: #8696a0;
             --wa-danger: #dc2626;
@@ -44,8 +44,8 @@
             --wa-border: #222d34;
             --wa-text: #e9edef;
             --wa-text-muted: #8696a0;
-            --wa-accent: #00a884;
-            --wa-accent-hover: #02c299;
+            --wa-accent: #22a6c7;
+            --wa-accent-hover: #35b8d9;
             --wa-tick-read: #53bdeb;
             --wa-tick-muted: #99aeb8;
             --wa-danger: #f87171;

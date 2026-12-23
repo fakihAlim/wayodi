@@ -1,82 +1,89 @@
 <x-filament-panels::page>
-    <form wire:submit="save" style="display: flex; flex-direction: column; gap: 1.25rem;">
-        <x-filament::section>
-            <x-slot name="heading">Konfigurasi Sinkronisasi Dua Arah Chatwoot</x-slot>
-            <x-slot name="description">
-                Hubungkan perangkat WhatsApp ke API Channel Inbox di Chatwoot. Pesan masuk &amp; keluar akan diteruskan ke Chatwoot, dan balasan agen Chatwoot otomatis dikirim balik lewat WhatsApp.
-            </x-slot>
+    <div class="gw-page">
+        <p class="gw-subtitle">
+            Hubungkan perangkat WhatsApp ke API Channel Inbox Chatwoot untuk sinkronisasi pesan masuk dan keluar dua arah.
+        </p>
 
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem;">
+        <form wire:submit="save" class="gw-card">
+            <div class="gw-card-header">
                 <div>
-                    <label style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 6px;">Perangkat WhatsApp</label>
-                    <x-filament::input.wrapper>
-                        <x-filament::input.select wire:model.live="deviceId">
+                    <h2 class="gw-section-title">Konfigurasi Koneksi Chatwoot</h2>
+                    <p class="gw-section-desc">Setiap perangkat memiliki pengaturan Chatwoot terpisah.</p>
+                </div>
+                <span class="gw-badge {{ $enabled ? 'gw-badge-ok' : 'gw-badge-info' }}">
+                    {{ $enabled ? 'AKTIF' : 'NONAKTIF' }}
+                </span>
+            </div>
+
+            <div class="gw-card-body">
+                <div class="gw-grid">
+                    <div class="gw-field">
+                        <label class="gw-label">Perangkat WhatsApp</label>
+                        <select wire:model.live="deviceId" class="gw-select">
                             <option value="">-- Pilih Perangkat --</option>
                             @foreach ($this->devices as $dev)
                                 <option value="{{ $dev->id }}">{{ $dev->name }} ({{ $dev->phone_number ?? '-' }})</option>
                             @endforeach
-                        </x-filament::input.select>
-                    </x-filament::input.wrapper>
-                </div>
+                        </select>
+                    </div>
 
-                <div>
-                    <label style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 6px;">URL Server Chatwoot</label>
-                    <x-filament::input.wrapper>
-                        <x-filament::input type="url" wire:model="baseUrl" placeholder="https://chat.domainanda.com" />
-                    </x-filament::input.wrapper>
-                </div>
+                    <div class="gw-field">
+                        <label class="gw-label">URL Server Chatwoot</label>
+                        <input type="url" wire:model="baseUrl" class="gw-input" placeholder="https://chat.domainanda.com" />
+                    </div>
 
-                <div>
-                    <label style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 6px;">Account ID</label>
-                    <x-filament::input.wrapper>
-                        <x-filament::input type="text" wire:model="accountId" placeholder="Contoh: 1" />
-                    </x-filament::input.wrapper>
-                </div>
+                    <div class="gw-field">
+                        <label class="gw-label">Account ID</label>
+                        <input type="text" wire:model="accountId" class="gw-input" placeholder="Contoh: 1" />
+                    </div>
 
-                <div>
-                    <label style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 6px;">API Channel Inbox ID</label>
-                    <x-filament::input.wrapper>
-                        <x-filament::input type="text" wire:model="inboxId" placeholder="Contoh: 2" />
-                    </x-filament::input.wrapper>
-                </div>
+                    <div class="gw-field">
+                        <label class="gw-label">API Channel Inbox ID</label>
+                        <input type="text" wire:model="inboxId" class="gw-input" placeholder="Contoh: 2" />
+                    </div>
 
-                <div style="grid-column: 1 / -1;">
-                    <label style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 6px;">API Access Token (Profil Agen/Admin Chatwoot)</label>
-                    <x-filament::input.wrapper>
-                        <x-filament::input type="password" wire:model="apiToken" placeholder="Masukkan api_access_token Chatwoot..." />
-                    </x-filament::input.wrapper>
-                </div>
+                    <div class="gw-field gw-span-full">
+                        <label class="gw-label">API Access Token (Profil Agen/Admin Chatwoot)</label>
+                        <input type="password" wire:model="apiToken" class="gw-input" placeholder="Masukkan api_access_token Chatwoot..." />
+                    </div>
 
-                <div style="grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 1.5rem;">
-                    <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.875rem;">
-                        <input type="checkbox" wire:model="enabled" style="width: 16px; height: 16px;" />
-                        <span>Aktifkan sinkronisasi Chatwoot untuk perangkat ini</span>
-                    </label>
-                    <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.875rem;">
-                        <input type="checkbox" wire:model="includeOutgoing" style="width: 16px; height: 16px;" />
-                        <span>Teruskan pesan keluar (HP/API) ke Chatwoot</span>
-                    </label>
+                    <div class="gw-span-full" style="display: flex; flex-wrap: wrap; gap: 1.5rem;">
+                        <label class="gw-check-row">
+                            <input type="checkbox" wire:model="enabled" />
+                            <span>Aktifkan sinkronisasi Chatwoot untuk perangkat ini</span>
+                        </label>
+                        <label class="gw-check-row">
+                            <input type="checkbox" wire:model="includeOutgoing" />
+                            <span>Teruskan pesan keluar (HP/API) ke Chatwoot</span>
+                        </label>
+                    </div>
                 </div>
             </div>
 
-            <div style="margin-top: 1.25rem; display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: flex-end;">
-                <x-filament::button type="button" color="gray" wire:click="testConnection">
-                    Tes Koneksi Chatwoot
-                </x-filament::button>
-                <x-filament::button type="submit" color="success">
+            <div class="gw-card-footer">
+                <button type="button" wire:click="testConnection" class="gw-btn gw-btn-outline">
+                    Tes Koneksi
+                </button>
+                <button type="submit" class="gw-btn gw-btn-primary">
                     Simpan Pengaturan
-                </x-filament::button>
+                </button>
             </div>
-        </x-filament::section>
+        </form>
 
         @if ($this->webhookUrl !== '')
-            <x-filament::section>
-                <x-slot name="heading">Webhook URL untuk Diisi di Chatwoot</x-slot>
-                <x-slot name="description">
-                    Tempel URL ini pada pengaturan <strong>Settings &rarr; Inboxes &rarr; (API Inbox Anda) &rarr; Webhook URL</strong> di Chatwoot agar balasan agen otomatis terkirim ke WhatsApp.
-                </x-slot>
-                <code style="display: block; padding: 12px 14px; border-radius: 8px; background: #111827; color: #34d399; font-size: 0.8rem; word-break: break-all;">{{ $this->webhookUrl }}</code>
-            </x-filament::section>
+            <div class="gw-card">
+                <div class="gw-card-header">
+                    <div>
+                        <h2 class="gw-section-title">Webhook URL untuk Chatwoot</h2>
+                        <p class="gw-section-desc">
+                            Tempel URL ini di <strong>Settings &rarr; Inboxes &rarr; (API Inbox) &rarr; Webhook URL</strong> pada Chatwoot Anda.
+                        </p>
+                    </div>
+                </div>
+                <div class="gw-card-body">
+                    <code class="gw-code" style="word-break: break-all;">{{ $this->webhookUrl }}</code>
+                </div>
+            </div>
         @endif
-    </form>
+    </div>
 </x-filament-panels::page>

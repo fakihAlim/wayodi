@@ -27,6 +27,9 @@
 *.tar.gz
 *.rar
 
+# External Reference Repos (never commit)
+/references/
+
 .DS_Store
 Thumbs.db
 .idea/

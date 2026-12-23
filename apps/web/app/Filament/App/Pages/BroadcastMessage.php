@@ -32,6 +32,8 @@ class BroadcastMessage extends Page
 
     protected string $view = 'filament.app.pages.broadcast-message';
 
+    public int $step = 1;
+
     public string $deviceId = '';
 
     public string $inputMethod = 'paste'; // 'paste' atau 'csv'
@@ -83,6 +85,69 @@ class BroadcastMessage extends Page
     public function updatedInputMethod(): void
     {
         $this->parseRecipients();
+    }
+
+    public function nextStep(): void
+    {
+        if ($this->step === 1) {
+            $this->parseRecipients();
+            if ($this->deviceId === '') {
+                Notification::make()->title('Pilih perangkat pengirim terlebih dahulu')->warning()->send();
+                return;
+            }
+            if (empty($this->parsedRecipients)) {
+                Notification::make()->title('Masukkan minimal 1 nomor atau grup tujuan yang valid')->warning()->send();
+                return;
+            }
+            $this->step = 2;
+            return;
+        }
+
+        if ($this->step === 2) {
+            if ($this->messageType === 'text' && trim($this->textBody) === '') {
+                Notification::make()->title('Isi pesan broadcast wajib diisi')->warning()->send();
+                return;
+            }
+            if ($this->messageType !== 'text' && ! $this->uploadedFile && trim($this->mediaUrl) === '') {
+                Notification::make()->title('Unggah file atau isi URL media terlebih dahulu')->warning()->send();
+                return;
+            }
+            $this->step = 3;
+        }
+    }
+
+    public function prevStep(): void
+    {
+        if ($this->step > 1) {
+            $this->step--;
+        }
+    }
+
+    public function goToStep(int $target): void
+    {
+        if ($target < 1 || $target > 3) {
+            return;
+        }
+        if ($target < $this->step) {
+            $this->step = $target;
+            return;
+        }
+        if ($target === 2 && $this->step === 1) {
+            $this->nextStep();
+        } elseif ($target === 3) {
+            if ($this->step === 1) {
+                $this->nextStep();
+            }
+            if ($this->step === 2) {
+                $this->nextStep();
+            }
+        }
+    }
+
+    public function insertTag(string $tag): void
+    {
+        $spacer = ($this->textBody !== '' && ! str_ends_with($this->textBody, ' ')) ? ' ' : '';
+        $this->textBody .= $spacer . $tag;
     }
 
     public function addGroupRecipient(string $groupJid): void

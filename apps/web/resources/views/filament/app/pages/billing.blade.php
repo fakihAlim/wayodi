@@ -8,136 +8,152 @@
         $xenditConfigured = config('wagateway.xendit.secret_key', '') !== '';
     @endphp
 
-    <div style="display: flex; flex-direction: column; gap: 1.5rem;">
+    <div class="gw-page gw-page-wide">
+        <p class="gw-subtitle">Kelola paket langganan, kuota pesan bulanan, dan riwayat pembayaran Xendit Anda.</p>
+
         @if (! $xenditConfigured)
-            <div style="padding: 0.875rem 1rem; border-radius: 0.625rem; border: 1px solid rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.12); font-size: 0.8125rem;">
+            <div class="gw-banner gw-banner-warn">
                 <strong>Mode Belum Terkonfigurasi:</strong> Isi <code>XENDIT_SECRET_KEY</code> dan <code>XENDIT_WEBHOOK_TOKEN</code> di file <code>.env</code> server untuk mengaktifkan checkout otomatis Xendit.
             </div>
         @endif
 
-        <x-filament::section>
-            <x-slot name="heading">Langganan Aktif Saat Ini</x-slot>
-            <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem;">
+        <div class="gw-card">
+            <div class="gw-card-header">
                 <div>
-                    <div style="font-size: 1.25rem; font-weight: 700;">
-                        {{ $activePlan?->name ?? 'Belum ada paket aktif' }}
-                    </div>
-                    <div style="font-size: 0.8125rem; opacity: 0.75; margin-top: 2px;">
+                    <h2 class="gw-section-title">Langganan Aktif Saat Ini</h2>
+                    <p class="gw-section-desc">
                         Status: <strong>{{ strtoupper($sub?->status ?? 'NONE') }}</strong>
                         @if ($sub?->expires_at)
                             &bull; Berlaku hingga {{ $sub->expires_at->format('d M Y H:i') }}
                         @else
                             &bull; Tanpa batas waktu
                         @endif
-                    </div>
+                    </p>
                 </div>
+                <span class="gw-badge {{ $sub?->isCurrentlyActive() ? 'gw-badge-ok' : 'gw-badge-warn' }}">
+                    {{ $activePlan?->name ?? 'Belum ada paket' }}
+                </span>
+            </div>
 
-                <div style="min-width: 240px;">
-                    <div style="display: flex; justify-content: space-between; font-size: 0.8125rem; margin-bottom: 6px;">
-                        <span>Kuota Pesan Bulan Ini</span>
-                        <strong>{{ number_format($used) }} / {{ $limit === null ? 'Unlimited' : number_format($limit) }}</strong>
+            <div class="gw-card-body">
+                <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; font-size: 0.875rem;">
+                    <span style="color: var(--gw-ink-muted);">Pemakaian Kuota Bulan Ini</span>
+                    <strong>{{ number_format($used) }} / {{ $limit === null ? 'Unlimited' : number_format($limit) }} pesan</strong>
+                </div>
+                @if ($limit !== null)
+                    <div style="height: 10px; border-radius: 9999px; background: var(--gw-surface-muted); border: 1px solid var(--gw-border); overflow: hidden;">
+                        <div style="height: 100%; width: {{ $pct }}%; background: {{ $pct >= 90 ? 'var(--gw-danger)' : 'var(--gw-accent)' }}; transition: width 0.3s ease;"></div>
                     </div>
-                    @if ($limit !== null)
-                        <div style="height: 8px; border-radius: 9999px; background: rgba(128, 128, 128, 0.22); overflow: hidden;">
-                            <div style="height: 100%; width: {{ $pct }}%; background: {{ $pct >= 90 ? '#ef4444' : '#00a884' }};"></div>
-                        </div>
-                    @endif
+                @endif
+            </div>
+        </div>
+
+        <div class="gw-card">
+            <div class="gw-card-header">
+                <div>
+                    <h2 class="gw-section-title">Pilih Paket Langganan (Text Only)</h2>
+                    <p class="gw-section-desc">Pembayaran diproses aman melalui Xendit (QRIS, Virtual Account, E-Wallet, Kartu).</p>
                 </div>
             </div>
-        </x-filament::section>
 
-        <x-filament::section>
-            <x-slot name="heading">Pilih Paket Langganan (Text Only)</x-slot>
-            <x-slot name="description">Pembayaran diproses aman melalui Xendit (QRIS, Virtual Account, E-Wallet, Kartu).</x-slot>
+            <div class="gw-card-body">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem;">
+                    @foreach ($this->plans as $plan)
+                        @php
+                            $isCurrent = $activePlan && $activePlan->id === $plan->id && $sub?->isCurrentlyActive();
+                            $agents = (int) data_get($plan->features, 'max_cs_agents', 0);
+                            $hasSheet = (bool) data_get($plan->features, 'autoreply_spreadsheet', false);
+                            $noWatermark = (bool) data_get($plan->features, 'remove_watermark', false);
+                            $devNotif = (bool) data_get($plan->features, 'device_notification', false);
+                        @endphp
+                        <div style="display: flex; flex-direction: column; justify-content: space-between; padding: 1.125rem; border-radius: 12px; border: 1px solid {{ $isCurrent ? 'var(--gw-accent)' : 'var(--gw-border)' }}; background: {{ $isCurrent ? 'var(--gw-accent-soft)' : 'var(--gw-surface)' }}; gap: 0.875rem;">
+                            <div>
+                                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                                    <span style="font-size: 0.95rem; font-weight: 700;">{{ $plan->name }}</span>
+                                    @if ($isCurrent)
+                                        <span class="gw-badge gw-badge-info">AKTIF</span>
+                                    @endif
+                                </div>
 
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem;">
-                @foreach ($this->plans as $plan)
-                    @php
-                        $isCurrent = $activePlan && $activePlan->id === $plan->id && $sub?->isCurrentlyActive();
-                        $agents = (int) data_get($plan->features, 'max_cs_agents', 0);
-                        $hasSheet = (bool) data_get($plan->features, 'autoreply_spreadsheet', false);
-                        $noWatermark = (bool) data_get($plan->features, 'remove_watermark', false);
-                        $devNotif = (bool) data_get($plan->features, 'device_notification', false);
-                    @endphp
-                    <div style="display: flex; flex-direction: column; justify-content: space-between; padding: 1.125rem; border-radius: 0.75rem; border: 1px solid {{ $isCurrent ? '#00a884' : 'rgba(128, 128, 128, 0.26)' }}; background: {{ $isCurrent ? 'rgba(0, 168, 132, 0.06)' : 'transparent' }}; gap: 0.875rem;">
-                        <div>
-                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-                                <span style="font-size: 1rem; font-weight: 700;">{{ $plan->name }}</span>
-                                @if ($isCurrent)
-                                    <span style="font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 9999px; background: #00a884; color: #fff;">AKTIF</span>
+                                <div style="font-size: 1.35rem; font-weight: 800; margin: 8px 0; color: var(--gw-ink);">
+                                    Rp {{ number_format((int) $plan->price_monthly, 0, ',', '.') }}
+                                    <span style="font-size: 0.75rem; font-weight: 500; color: var(--gw-ink-muted);">/bulan</span>
+                                </div>
+
+                                <ul style="list-style: none; padding: 0; margin: 0; font-size: 0.8rem; line-height: 1.9; color: var(--gw-ink);">
+                                    <li>&#10003; {{ $plan->monthly_message_limit === null ? 'Unlimited' : number_format($plan->monthly_message_limit) }} pesan/bulan</li>
+                                    <li>&#10003; Personal, Grup, Jadwal, API</li>
+                                    <li style="color: {{ $hasSheet ? 'var(--gw-ink)' : 'var(--gw-ink-muted)' }};">{{ $hasSheet ? '✓' : '—' }} Autoreply Spreadsheet</li>
+                                    <li style="color: {{ $noWatermark ? 'var(--gw-ink)' : 'var(--gw-ink-muted)' }};">{{ $noWatermark ? '✓' : '—' }} Hapus Watermark</li>
+                                    <li style="color: {{ $devNotif ? 'var(--gw-ink)' : 'var(--gw-ink-muted)' }};">{{ $devNotif ? '✓' : '—' }} Device Notification</li>
+                                    <li>&#10003; {{ $agents }} Multi-CS Agent</li>
+                                </ul>
+                            </div>
+
+                            <button
+                                type="button"
+                                wire:click="subscribe({{ $plan->id }})"
+                                class="gw-btn {{ $isCurrent ? 'gw-btn-outline' : 'gw-btn-primary' }}"
+                                style="width: 100%;"
+                            >
+                                @if ((int) $plan->price_monthly === 0)
+                                    {{ $isCurrent ? 'Perbarui Free' : 'Aktifkan Free' }}
+                                @else
+                                    {{ $isCurrent ? 'Perpanjang' : 'Bayar via Xendit' }}
                                 @endif
-                            </div>
-
-                            <div style="font-size: 1.375rem; font-weight: 800; margin: 8px 0;">
-                                Rp {{ number_format((int) $plan->price_monthly, 0, ',', '.') }}
-                                <span style="font-size: 0.75rem; font-weight: 500; opacity: 0.7;">/bulan</span>
-                            </div>
-
-                            <ul style="list-style: none; padding: 0; margin: 0; font-size: 0.8rem; line-height: 1.85; opacity: 0.9;">
-                                <li>&#10003; {{ $plan->monthly_message_limit === null ? 'Unlimited' : number_format($plan->monthly_message_limit) }} pesan/bulan</li>
-                                <li>&#10003; Personal, Grup, Jadwal, Webhook, API</li>
-                                <li>{{ $hasSheet ? '✓' : '✕' }} Autoreply Spreadsheet</li>
-                                <li>{{ $noWatermark ? '✓' : '✕' }} Hapus Watermark</li>
-                                <li>{{ $devNotif ? '✓' : '✕' }} Device Notification</li>
-                                <li>&#10003; {{ $agents }} Multi-CS Agent</li>
-                            </ul>
+                            </button>
                         </div>
-
-                        <x-filament::button
-                            type="button"
-                            wire:click="subscribe({{ $plan->id }})"
-                            :color="$isCurrent ? 'gray' : 'success'"
-                            style="width: 100%;"
-                        >
-                            @if ((int) $plan->price_monthly === 0)
-                                {{ $isCurrent ? 'Perbarui Free' : 'Aktifkan Free' }}
-                            @else
-                                {{ $isCurrent ? 'Perpanjang via Xendit' : 'Bayar via Xendit' }}
-                            @endif
-                        </x-filament::button>
-                    </div>
-                @endforeach
+                    @endforeach
+                </div>
             </div>
-        </x-filament::section>
+        </div>
 
-        <x-filament::section>
-            <x-slot name="heading">Riwayat Invoice</x-slot>
-
+        <div class="gw-card">
+            <div class="gw-card-header">
+                <h2 class="gw-section-title">Riwayat Invoice</h2>
+            </div>
             <div style="overflow-x: auto;">
-                <table style="width: 100%; border-collapse: collapse; font-size: 0.8125rem;">
+                <table class="gw-table">
                     <thead>
-                        <tr style="border-bottom: 1px solid rgba(128, 128, 128, 0.25); text-align: left;">
-                            <th style="padding: 8px;">No. Invoice</th>
-                            <th style="padding: 8px;">Paket</th>
-                            <th style="padding: 8px;">Nominal</th>
-                            <th style="padding: 8px;">Status</th>
-                            <th style="padding: 8px;">Tanggal</th>
-                            <th style="padding: 8px;">Aksi</th>
+                        <tr>
+                            <th>No. Invoice</th>
+                            <th>Paket</th>
+                            <th>Nominal</th>
+                            <th>Status</th>
+                            <th>Tanggal</th>
+                            <th>Aksi</th>
                         </tr>
                     </thead>
                     <tbody>
                         @forelse ($this->invoices as $inv)
-                            <tr style="border-bottom: 1px solid rgba(128, 128, 128, 0.14);">
-                                <td style="padding: 8px; font-family: monospace;">{{ $inv->invoice_number }}</td>
-                                <td style="padding: 8px;">{{ $inv->plan?->name ?? '-' }}</td>
-                                <td style="padding: 8px;">Rp {{ number_format((int) $inv->amount, 0, ',', '.') }}</td>
-                                <td style="padding: 8px; font-weight: 700;">{{ strtoupper($inv->status) }}</td>
-                                <td style="padding: 8px;">{{ $inv->created_at?->format('d M Y H:i') }}</td>
-                                <td style="padding: 8px;">
+                            @php
+                                $badgeClass = match ($inv->status) {
+                                    'paid' => 'gw-badge-ok',
+                                    'pending' => 'gw-badge-warn',
+                                    default => 'gw-badge-err',
+                                };
+                            @endphp
+                            <tr>
+                                <td style="font-family: ui-monospace, monospace;">{{ $inv->invoice_number }}</td>
+                                <td>{{ $inv->plan?->name ?? '-' }}</td>
+                                <td>Rp {{ number_format((int) $inv->amount, 0, ',', '.') }}</td>
+                                <td><span class="gw-badge {{ $badgeClass }}">{{ strtoupper($inv->status) }}</span></td>
+                                <td>{{ $inv->created_at?->format('d M Y H:i') }}</td>
+                                <td>
                                     @if ($inv->status === 'pending' && $inv->payment_url)
-                                        <a href="{{ $inv->payment_url }}" target="_blank" rel="noopener noreferrer" style="color: #00a884; font-weight: 600; text-decoration: underline;">
-                                            Bayar Sekarang
+                                        <a href="{{ $inv->payment_url }}" target="_blank" rel="noopener noreferrer" style="color: var(--gw-accent); font-weight: 600; text-decoration: none;">
+                                            Bayar Sekarang &rarr;
                                         </a>
                                     @elseif ($inv->paid_at)
-                                        <span style="opacity: 0.7;">Lunas {{ $inv->paid_at->format('d M H:i') }}</span>
+                                        <span style="color: var(--gw-ink-muted); font-size: 0.78rem;">Lunas {{ $inv->paid_at->format('d M H:i') }}</span>
                                     @else
-                                        <span style="opacity: 0.5;">-</span>
+                                        <span style="color: var(--gw-ink-muted);">-</span>
                                     @endif
                                 </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="6" style="padding: 18px; text-align: center; opacity: 0.7;">
+                                <td colspan="6" style="padding: 1.5rem; text-align: center; color: var(--gw-ink-muted);">
                                     Belum ada riwayat transaksi.
                                 </td>
                             </tr>
@@ -145,6 +161,6 @@
                     </tbody>
                 </table>
             </div>
-        </x-filament::section>
+        </div>
     </div>
 </x-filament-panels::page>

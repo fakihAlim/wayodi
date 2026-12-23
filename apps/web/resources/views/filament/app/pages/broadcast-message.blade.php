@@ -1,236 +1,281 @@
 <x-filament-panels::page>
-    <form wire:submit="sendBroadcast" class="space-y-6">
-        
-        <!-- CARD 1: PERANGKAT & SUMBER NOMOR TUJUAN -->
-        <x-filament::section>
-            <x-slot name="heading">
-                <div class="flex items-center gap-2">
-                    <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-500 font-bold text-xs border border-emerald-500/20">1</span>
-                    <span class="text-base font-semibold">Perangkat Pengirim & Daftar Nomor Tujuan</span>
-                </div>
-            </x-slot>
-            <x-slot name="description">
-                Pilih perangkat WhatsApp pengirim, lalu masukkan daftar nomor tujuan (bisa copy-paste dengan titik koma atau upload CSV).
-            </x-slot>
+    @php
+        $recipientCount = count($parsedRecipients);
+        $sampleRecipient = $parsedRecipients[0] ?? ['name' => 'Budi', 'phone' => '6281234567890'];
+        $previewText = str_replace(
+            ['{name}', '{phone}', '{nama}', '{nomor}'],
+            [$sampleRecipient['name'], $sampleRecipient['phone'], $sampleRecipient['name'], $sampleRecipient['phone']],
+            $textBody !== '' ? $textBody : 'Halo {name}, ini contoh pratinjau pesan broadcast Anda.'
+        );
+        $estSeconds = $recipientCount * max(1, (int) $delayIntervalSec);
+        $estLabel = $estSeconds < 60 ? "{$estSeconds} detik" : ceil($estSeconds / 60) . ' menit';
+        $selectedDevice = $this->devices->firstWhere('id', $deviceId);
+        $csvTemplate = "data:text/csv;charset=utf-8," . rawurlencode("phone,name\n6281234567890,Budi\n6281987654321,Siti\n");
+    @endphp
 
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;">
-                <!-- Pilih Perangkat -->
-                <div>
-                    <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
-                        Perangkat Pengirim WhatsApp <span style="color: #ef4444;">*</span>
-                    </label>
-                    <x-filament::input.wrapper>
-                        <x-filament::input.select wire:model.live="deviceId" required>
-                            <option value="">-- Pilih Perangkat Pengirim --</option>
-                            @foreach ($this->devices as $dev)
-                                <option value="{{ $dev->id }}">
-                                    {{ $dev->name }} ({{ $dev->phone_number ?? 'belum tertaut' }} — {{ strtoupper($dev->status) }})
-                                </option>
-                            @endforeach
-                        </x-filament::input.select>
-                    </x-filament::input.wrapper>
+    <div class="gw-page">
+        <p class="gw-subtitle">
+            Kirim pesan terpersonalisasi ke banyak penerima secara bertahap dengan jeda anti-ban.
+        </p>
+
+        <form wire:submit="sendBroadcast" class="gw-card">
+            {{-- Stepper Header (matching GOWA Create Blast) --}}
+            <div class="gw-card-header">
+                <div class="gw-stepper">
+                    <button type="button" wire:click="goToStep(1)" class="gw-step {{ $step === 1 ? 'active' : ($step > 1 ? 'done' : '') }}">
+                        <span class="gw-step-num">{{ $step > 1 ? '✓' : '1' }}</span>
+                        <span>Penerima</span>
+                    </button>
+                    <button type="button" wire:click="goToStep(2)" class="gw-step {{ $step === 2 ? 'active' : ($step > 2 ? 'done' : '') }}">
+                        <span class="gw-step-num">{{ $step > 2 ? '✓' : '2' }}</span>
+                        <span>Tulis Pesan</span>
+                    </button>
+                    <button type="button" wire:click="goToStep(3)" class="gw-step {{ $step === 3 ? 'active' : '' }}">
+                        <span class="gw-step-num">3</span>
+                        <span>Pratinjau</span>
+                    </button>
                 </div>
 
-                <!-- Pilihan Metode Input -->
-                <div>
-                    <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
-                        Metode Input Nomor Tujuan <span style="color: #ef4444;">*</span>
-                    </label>
-                    <div style="display: flex; gap: 1.5rem; padding-top: 0.5rem; align-items: center;">
-                        <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: 0.875rem; color: #e5e7eb;">
-                            <input type="radio" wire:model.live="inputMethod" value="paste" class="text-emerald-500 focus:ring-emerald-500">
-                            <span>Ketik / Paste Nomor (Pemisah <b>;</b>)</span>
-                        </label>
-                        <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: 0.875rem; color: #e5e7eb;">
-                            <input type="radio" wire:model.live="inputMethod" value="csv" class="text-emerald-500 focus:ring-emerald-500">
-                            <span>Upload Berkas CSV</span>
-                        </label>
+                @if ($recipientCount > 0)
+                    <span class="gw-badge gw-badge-info">{{ $recipientCount }} penerima siap</span>
+                @endif
+            </div>
+
+            {{-- STEP 1: PENERIMA --}}
+            @if ($step === 1)
+                <div class="gw-card-body">
+                    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 1rem;">
+                        <div style="max-width: 560px;">
+                            <h2 class="gw-section-title">Daftar Penerima</h2>
+                            <p class="gw-section-desc">
+                                Gunakan berkas CSV (pemisah koma atau titik koma) atau tempel langsung daftar nomor dipisah tanda <code>;</code>, koma, atau baris baru. Nomor diawali <code>08...</code> otomatis dinormalisasi ke <code>62...</code>.
+                            </p>
+                        </div>
+
+                        <a href="{{ $csvTemplate }}" download="template-broadcast.csv" class="gw-btn gw-btn-outline">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="7 10 12 15 17 10"></polyline>
+                                <line x1="12" y1="15" x2="12" y2="3"></line>
+                            </svg>
+                            <span>Download Template CSV</span>
+                        </a>
                     </div>
-                </div>
 
-                <!-- Tambah Grup WhatsApp Cepat -->
-                @if (! empty($this->groups))
-                    <div style="grid-column: 1 / -1;">
-                        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
-                            Tambahkan Grup WhatsApp Aktif (Opsional)
-                        </label>
-                        <x-filament::input.wrapper>
-                            <x-filament::input.select wire:change="addGroupRecipient($event.target.value); $event.target.value = '';">
+                    <div class="gw-grid">
+                        <div class="gw-field">
+                            <label class="gw-label">Perangkat Pengirim <span class="gw-req">*</span></label>
+                            <select wire:model.live="deviceId" class="gw-select" required>
+                                <option value="">-- Pilih Perangkat Pengirim --</option>
+                                @foreach ($this->devices as $dev)
+                                    <option value="{{ $dev->id }}">
+                                        {{ $dev->name }} ({{ $dev->phone_number ?? 'belum tertaut' }} — {{ strtoupper($dev->status) }})
+                                    </option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="gw-field">
+                            <label class="gw-label">Metode Input Penerima</label>
+                            <div>
+                                <div class="gw-segmented">
+                                    <button type="button" wire:click="$set('inputMethod', 'paste')" class="gw-seg-btn {{ $inputMethod === 'paste' ? 'active' : '' }}">
+                                        Paste Nomor (;)
+                                    </button>
+                                    <button type="button" wire:click="$set('inputMethod', 'csv')" class="gw-seg-btn {{ $inputMethod === 'csv' ? 'active' : '' }}">
+                                        Upload CSV
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    @if (! empty($this->groups))
+                        <div class="gw-field">
+                            <label class="gw-label">Tambah Cepat Grup WhatsApp Aktif (Opsional)</label>
+                            <select class="gw-select" wire:change="addGroupRecipient($event.target.value); $event.target.value = '';">
                                 <option value="">-- Pilih Grup untuk Ditambahkan ke Daftar Tujuan --</option>
                                 @foreach ($this->groups as $g)
                                     <option value="{{ $g['jid'] ?? '' }}">{{ $g['name'] ?? ($g['jid'] ?? '-') }} ({{ $g['participant_count'] ?? 0 }} anggota)</option>
                                 @endforeach
-                            </x-filament::input.select>
-                        </x-filament::input.wrapper>
-                    </div>
-                @endif
-
-                <!-- Input Nomor Textarea / CSV (FULL WIDTH) -->
-                <div style="grid-column: 1 / -1;">
-                    @if ($inputMethod === 'paste')
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.375rem;">
-                            <label style="font-size: 0.875rem; font-weight: 500; color: #e5e7eb;">
-                                Daftar Nomor WhatsApp (Pemisah Titik Koma <code style="background: rgba(16, 185, 129, 0.15); color: #34d399; padding: 2px 6px; border-radius: 4px; font-weight: bold;">;</code>, Koma, atau Enter)
-                            </label>
-                            <span style="font-size: 0.75rem; color: #9ca3af;">
-                                Contoh: <code style="color: #cbd5e1;">08123456789; 08198765432</code>
-                            </span>
+                            </select>
                         </div>
-                        <textarea
-                            wire:model.live.debounce.300ms="rawNumbers"
-                            rows="5"
-                            placeholder="Ketik atau paste nomor di sini dipisah titik koma (;), koma (,), atau baris baru (enter)...&#10;Contoh: 081234567890; 081987654321; 6285711223344&#10;Atau format dengan nama: Budi|081234567890; Siti|081987654321"
-                            style="width: 100%; min-height: 130px; display: block; border-radius: 0.5rem; border: 1px solid #374151; background-color: #111827; color: #f3f4f6; padding: 0.75rem 1rem; font-size: 0.875rem; line-height: 1.5; font-family: monospace; outline: none; transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;"
-                            onfocus="this.style.borderColor='#10b981'; this.style.boxShadow='0 0 0 2px rgba(16, 185, 129, 0.25)';"
-                            onblur="this.style.borderColor='#374151'; this.style.boxShadow='none';"
-                        ></textarea>
-                        <p style="margin-top: 0.375rem; font-size: 0.75rem; color: #9ca3af;">
-                            💡 <b>Format didukung:</b> Nomor saja (<code style="color: #e2e8f0;">08123456789; 08198765432</code>) atau dengan nama (<code style="color: #e2e8f0;">Nama|Nomor; Nama|Nomor</code>). Nomor otomatis dinormalisasi ke format internasional (62...).
-                        </p>
+                    @endif
+
+                    @if ($inputMethod === 'csv')
+                        <div class="gw-field">
+                            <label class="gw-label">Berkas CSV Penerima</label>
+                            <input type="file" wire:model.live="csvFile" accept=".csv,.txt" class="gw-file" />
+                            <p class="gw-help">Format kolom: <code>phone,name</code> — pemisah koma (<code>,</code>) atau titik koma (<code>;</code>).</p>
+                        </div>
                     @else
+                        <div class="gw-field">
+                            <label class="gw-label">Daftar Nomor Tujuan</label>
+                            <textarea
+                                wire:model.live.debounce.300ms="rawNumbers"
+                                rows="5"
+                                class="gw-textarea"
+                                style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.83rem;"
+                                placeholder="081234567890; 081987654321; 6285711223344&#10;Atau dengan nama: Budi|081234567890; Siti|081987654321"
+                            ></textarea>
+                            <p class="gw-help">Format didukung: <code>Nomor; Nomor</code> atau <code>Nama|Nomor; Nama|Nomor</code> atau JID grup <code>@g.us</code>.</p>
+                        </div>
+                    @endif
+
+                    <div class="gw-banner {{ $recipientCount > 0 ? 'gw-banner-accent' : '' }}" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;">
                         <div>
-                            <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
-                                Upload Berkas CSV (Kolom 1: Nomor, Kolom 2: Nama)
+                            <strong>Total Nomor Valid: {{ $recipientCount }} penerima</strong>
+                            @if ($duplicateCount > 0)
+                                <span style="margin-left: 8px; opacity: 0.85;">({{ $duplicateCount }} duplikat dibersihkan)</span>
+                            @endif
+                        </div>
+                        @if ($recipientCount > 0)
+                            <span style="font-family: ui-monospace, monospace; font-size: 0.78rem;">
+                                Sampel: {{ $sampleRecipient['name'] }} ({{ $sampleRecipient['phone'] }})
+                            </span>
+                        @endif
+                    </div>
+                </div>
+
+                <div class="gw-card-footer">
+                    <a href="{{ \App\Filament\App\Resources\MessageResource::getUrl('index') }}" class="gw-btn gw-btn-outline">
+                        Batal
+                    </a>
+                    <button type="button" wire:click="nextStep" class="gw-btn gw-btn-primary" @disabled($recipientCount === 0 || $deviceId === '')>
+                        Lanjut &rarr;
+                    </button>
+                </div>
+            @endif
+
+            {{-- STEP 2: TULIS PESAN --}}
+            @if ($step === 2)
+                <div class="gw-card-body">
+                    <div>
+                        <h2 class="gw-section-title">Tulis Pesan &amp; Pengaturan Anti-Ban</h2>
+                        <p class="gw-section-desc">
+                            Gunakan tag personalisasi agar setiap pesan terasa alami dan menurunkan risiko blokir WhatsApp.
+                        </p>
+                    </div>
+
+                    <div class="gw-grid">
+                        <div class="gw-field">
+                            <label class="gw-label">Tipe Pesan <span class="gw-req">*</span></label>
+                            <select wire:model.live="messageType" class="gw-select">
+                                <option value="text">Pesan Teks Saja</option>
+                                <option value="image">Gambar (Foto / Flyer + Caption)</option>
+                                <option value="document">Dokumen / PDF / Brosur</option>
+                                <option value="video">Video</option>
+                                <option value="audio">Audio</option>
+                            </select>
+                        </div>
+
+                        <div class="gw-field">
+                            <label class="gw-label">Jeda Antar Pesan (detik) <span class="gw-req">*</span></label>
+                            <input type="number" wire:model.live="delayIntervalSec" min="1" max="300" class="gw-input" />
+                            <p class="gw-help">Rekomendasi aman: <strong>5 – 10 detik</strong> antar penerima.</p>
+                        </div>
+
+                        @if ($messageType !== 'text')
+                            <div class="gw-field">
+                                <label class="gw-label">Upload Berkas Media</label>
+                                <input type="file" wire:model="uploadedFile" class="gw-file" />
+                            </div>
+
+                            <div class="gw-field">
+                                <label class="gw-label">Atau URL Media Publik</label>
+                                <input type="url" wire:model="mediaUrl" class="gw-input" placeholder="https://domain.com/flyer.png" />
+                            </div>
+                        @endif
+
+                        <div class="gw-field gw-span-full">
+                            <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem;">
+                                <label class="gw-label">Isi Pesan / Caption Template <span class="gw-req">*</span></label>
+                                <div style="display: inline-flex; align-items: center; gap: 0.375rem;">
+                                    <span class="gw-help">Sisipkan tag:</span>
+                                    <button type="button" wire:click="insertTag('{name}')" class="gw-tag">{name}</button>
+                                    <button type="button" wire:click="insertTag('{phone}')" class="gw-tag">{phone}</button>
+                                </div>
+                            </div>
+                            <textarea
+                                wire:model.live.debounce.250ms="textBody"
+                                rows="6"
+                                class="gw-textarea"
+                                style="min-height: 160px;"
+                                placeholder="Halo Kak {name}, terima kasih sudah menghubungi kami!..."
+                            ></textarea>
+                        </div>
+
+                        <div class="gw-span-full">
+                            <label class="gw-check-row">
+                                <input type="checkbox" wire:model="simulateTyping" />
+                                <span>Simulasikan indikator <strong>"Sedang mengetik..."</strong> sebelum setiap pesan dikirim.</span>
                             </label>
-                            <input type="file" wire:model.live="csvFile" accept=".csv,.txt"
-                                style="width: 100%; display: block; border-radius: 0.5rem; border: 1px dashed #4b5563; background-color: #111827; color: #9ca3af; padding: 0.75rem 1rem; font-size: 0.875rem;" />
-                            <p style="margin-top: 0.375rem; font-size: 0.75rem; color: #9ca3af;">
-                                Format berkas: File teks/CSV dengan kolom nomor telepon dan nama pelanggan. Pemisah bisa berupa koma (,) atau titik koma (;).
-                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="gw-card-footer">
+                    <button type="button" wire:click="prevStep" class="gw-btn gw-btn-outline">
+                        &larr; Kembali
+                    </button>
+                    <button type="button" wire:click="nextStep" class="gw-btn gw-btn-primary">
+                        Pratinjau &rarr;
+                    </button>
+                </div>
+            @endif
+
+            {{-- STEP 3: PRATINJAU & KIRIM --}}
+            @if ($step === 3)
+                <div class="gw-card-body">
+                    <div>
+                        <h2 class="gw-section-title">Pratinjau &amp; Konfirmasi Broadcast</h2>
+                        <p class="gw-section-desc">
+                            Periksa kembali ringkasan dan contoh tampilan pesan sebelum masuk ke antrean anti-ban.
+                        </p>
+                    </div>
+
+                    <div class="gw-stats-row">
+                        <div class="gw-stat-box">
+                            <div class="gw-stat-label">Pengirim</div>
+                            <div class="gw-stat-value" style="font-size: 1rem;">{{ $selectedDevice?->name ?? '-' }}</div>
+                        </div>
+                        <div class="gw-stat-box">
+                            <div class="gw-stat-label">Total Penerima</div>
+                            <div class="gw-stat-value">{{ $recipientCount }}</div>
+                        </div>
+                        <div class="gw-stat-box">
+                            <div class="gw-stat-label">Jeda Anti-Ban</div>
+                            <div class="gw-stat-value">{{ max(1, (int) $delayIntervalSec) }} dtk</div>
+                        </div>
+                        <div class="gw-stat-box">
+                            <div class="gw-stat-label">Estimasi Selesai</div>
+                            <div class="gw-stat-value">~{{ $estLabel }}</div>
+                        </div>
+                    </div>
+
+                    <div class="gw-field">
+                        <span class="gw-label">Contoh Pesan untuk {{ $sampleRecipient['name'] }} ({{ $sampleRecipient['phone'] }})</span>
+                        <div style="padding: 1.25rem; border-radius: var(--gw-radius-sm); background: #efeae2; border: 1px solid var(--gw-border);">
+                            <div class="gw-preview-bubble">{{ $previewText }}</div>
+                        </div>
+                    </div>
+
+                    @if ($selectedDevice && $selectedDevice->status !== 'connected')
+                        <div class="gw-banner gw-banner-warn">
+                            <strong>Perhatian:</strong> Perangkat pengirim saat ini berstatus <strong>{{ strtoupper($selectedDevice->status) }}</strong>. Pastikan berstatus <strong>CONNECTED</strong> sebelum menjadwalkan.
                         </div>
                     @endif
                 </div>
-            </div>
 
-            <!-- KOTAK STATISTIK NOMOR TERDETEKSI -->
-            <div style="margin-top: 1.25rem; border-radius: 0.75rem; border: 1px solid #1f2937; background: #0f172a; padding: 1rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem;">
-                <div style="display: flex; align-items: center; gap: 0.75rem;">
-                    <div style="display: flex; height: 2.75rem; width: 2.75rem; align-items: center; justify-content: center; border-radius: 0.75rem; background: rgba(16, 185, 129, 0.15); color: #34d399;">
-                        <x-filament::icon icon="heroicon-o-users" class="h-6 w-6" />
-                    </div>
-                    <div>
-                        <div style="font-size: 0.9375rem; font-weight: 700; color: #f9fafb;">
-                            Total Nomor Valid: <span style="color: #34d399; font-size: 1.125rem;">{{ count($parsedRecipients) }} Nomor</span>
-                        </div>
-                        <div style="font-size: 0.75rem; color: #9ca3af;">
-                            @if ($duplicateCount > 0)
-                                <span style="color: #f59e0b; font-weight: 500;">⚠️ {{ $duplicateCount }} nomor duplikat otomatis dibersihkan.</span>
-                            @else
-                                Seluruh nomor unik dan siap diproses antrean.
-                            @endif
-                        </div>
-                    </div>
+                <div class="gw-card-footer">
+                    <button type="button" wire:click="prevStep" class="gw-btn gw-btn-outline">
+                        &larr; Ubah Pesan
+                    </button>
+                    <button type="submit" class="gw-btn gw-btn-primary">
+                        Jadwalkan Broadcast ({{ $recipientCount }} Penerima) &rarr;
+                    </button>
                 </div>
-
-                @if (count($parsedRecipients) > 0)
-                    <div style="font-size: 0.75rem; color: #9ca3af; background: #1e293b; padding: 0.375rem 0.75rem; border-radius: 0.5rem; border: 1px solid #334155;">
-                        Sampel: <span style="font-family: monospace; color: #38bdf8; font-weight: 600;">{{ $parsedRecipients[0]['phone'] }}</span> ({{ $parsedRecipients[0]['name'] }})@if(count($parsedRecipients) > 1), dst ({{ count($parsedRecipients) - 1 }} nomor lagi)@endif
-                    </div>
-                @endif
-            </div>
-        </x-filament::section>
-
-        <!-- CARD 2: KONTEN PESAN & TEMPLATE PERSONALISASI -->
-        <x-filament::section>
-            <x-slot name="heading">
-                <div class="flex items-center gap-2">
-                    <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-500 font-bold text-xs border border-emerald-500/20">2</span>
-                    <span class="text-base font-semibold">Konten Pesan & Proteksi Anti-Ban</span>
-                </div>
-            </x-slot>
-            <x-slot name="description">
-                Tuliskan pesan promosi, pengumuman, atau notifikasi. Gunakan tag personalisasi agar pesan lebih ramah dan tidak terbaca seperti spam.
-            </x-slot>
-
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;">
-                <!-- Tipe Pesan -->
-                <div>
-                    <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
-                        Tipe Pesan <span style="color: #ef4444;">*</span>
-                    </label>
-                    <x-filament::input.wrapper>
-                        <x-filament::input.select wire:model.live="messageType">
-                            <option value="text">Pesan Teks Saja</option>
-                            <option value="image">Gambar (Foto / Flyer + Teks)</option>
-                            <option value="document">Dokumen / PDF / Brosur</option>
-                            <option value="video">Video</option>
-                            <option value="audio">Audio</option>
-                        </x-filament::input.select>
-                    </x-filament::input.wrapper>
-                </div>
-
-                <!-- Jeda Delay Anti-Ban -->
-                <div>
-                    <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
-                        Jeda Antar Pesan (Anti-Ban) <span style="color: #ef4444;">*</span>
-                    </label>
-                    <x-filament::input.wrapper>
-                        <x-filament::input type="number" wire:model="delayIntervalSec" min="1" max="300" placeholder="5" />
-                    </x-filament::input.wrapper>
-                    <p style="margin-top: 0.375rem; font-size: 0.75rem; color: #9ca3af;">
-                        Rekomendasi: <b>5 – 10 detik</b> per nomor agar nomor WhatsApp Anda aman dari blokir.
-                    </p>
-                </div>
-
-                <!-- Upload Media (jika bukan teks) -->
-                @if ($messageType !== 'text')
-                    <div>
-                        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
-                            Upload Berkas Media
-                        </label>
-                        <input type="file" wire:model="uploadedFile"
-                            style="width: 100%; display: block; border-radius: 0.5rem; border: 1px dashed #4b5563; background-color: #111827; color: #9ca3af; padding: 0.5rem 0.75rem; font-size: 0.875rem;" />
-                    </div>
-
-                    <div>
-                        <label style="display: block; font-size: 0.875rem; font-weight: 500; margin-bottom: 0.375rem; color: #e5e7eb;">
-                            Atau Gunakan URL Media Publik
-                        </label>
-                        <x-filament::input.wrapper>
-                            <x-filament::input type="url" wire:model="mediaUrl" placeholder="https://domain-anda.com/brosur.pdf" />
-                        </x-filament::input.wrapper>
-                    </div>
-                @endif
-
-                <!-- Kolom Isi Pesan / Caption (FULL WIDTH) -->
-                <div style="grid-column: 1 / -1;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.375rem;">
-                        <label style="font-size: 0.875rem; font-weight: 500; color: #e5e7eb;">
-                            Isi Pesan / Caption Template <span style="color: #ef4444;">*</span>
-                        </label>
-                        <div style="font-size: 0.75rem; color: #9ca3af; display: flex; align-items: center; gap: 0.375rem;">
-                            <span>Tag dinamis:</span>
-                            <span style="background: rgba(16, 185, 129, 0.15); color: #34d399; padding: 1px 6px; border-radius: 4px; font-family: monospace; font-size: 0.75rem;">{name}</span>
-                            <span style="background: rgba(16, 185, 129, 0.15); color: #34d399; padding: 1px 6px; border-radius: 4px; font-family: monospace; font-size: 0.75rem;">{phone}</span>
-                        </div>
-                    </div>
-                    <textarea
-                        wire:model="textBody"
-                        rows="6"
-                        required
-                        placeholder="Halo Kak {name}, terima kasih telah menjadi pelanggan setia kami!&#10;&#10;Dapatkan diskon spesial hari ini khusus nomor {phone}. Hubungi kami untuk informasi lebih lanjut..."
-                        style="width: 100%; min-height: 150px; display: block; border-radius: 0.5rem; border: 1px solid #374151; background-color: #111827; color: #f3f4f6; padding: 0.875rem 1rem; font-size: 0.875rem; line-height: 1.6; outline: none; transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;"
-                        onfocus="this.style.borderColor='#10b981'; this.style.boxShadow='0 0 0 2px rgba(16, 185, 129, 0.25)';"
-                        onblur="this.style.borderColor='#374151'; this.style.boxShadow='none';"
-                    ></textarea>
-                </div>
-
-                <!-- Opsi Simulasi Mengetik -->
-                <div style="grid-column: 1 / -1;">
-                    <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: 0.875rem; color: #e5e7eb;">
-                        <input type="checkbox" wire:model="simulateTyping" class="rounded text-emerald-500 focus:ring-emerald-500" style="border-radius: 4px; width: 1.125rem; height: 1.125rem;">
-                        <span>Simulasikan indikator <b>"Sedang mengetik..." (typing status)</b> selama 2 detik sebelum setiap pesan dikirim.</span>
-                    </label>
-                </div>
-            </div>
-
-            <!-- TOMBOL KIRIM -->
-            <div style="margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid #1f2937; display: flex; justify-content: flex-end; align-items: center; gap: 1rem;">
-                <x-filament::button type="submit" size="lg" color="success" icon="heroicon-o-paper-airplane">
-                    Jadwalkan Broadcast ({{ count($parsedRecipients) }} Penerima)
-                </x-filament::button>
-            </div>
-        </x-filament::section>
-
-    </form>
+            @endif
+        </form>
+    </div>
 </x-filament-panels::page>
