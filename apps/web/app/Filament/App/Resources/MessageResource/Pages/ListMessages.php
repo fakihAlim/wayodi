@@ -4,7 +4,10 @@ namespace App\Filament\App\Resources\MessageResource\Pages;
 
 use App\Filament\App\Pages\SendTestMessage;
 use App\Filament\App\Resources\MessageResource;
+use App\Models\Message;
+use App\Models\Tenant;
 use Filament\Actions\Action;
+use Filament\Facades\Filament;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
 use Illuminate\Database\Eloquent\Builder;
@@ -13,15 +16,67 @@ class ListMessages extends ListRecords
 {
     protected static string $resource = MessageResource::class;
 
+    protected string $view = 'filament.app.pages.list-messages';
+
     protected function getHeaderActions(): array
     {
         return [
             Action::make('sendManual')
-                ->label('Kirim Pesan Manual / Tes')
+                ->label('Kirim Manual')
                 ->icon('heroicon-o-paper-airplane')
                 ->color('primary')
                 ->url(fn (): string => SendTestMessage::getUrl()),
         ];
+    }
+
+    public function setTab(string $tab): void
+    {
+        $this->activeTab = $tab;
+        $this->updatedActiveTab();
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    public function getStatusCountsProperty(): array
+    {
+        $counts = [
+            'all' => 0,
+            'queued' => 0,
+            'sent' => 0,
+            'delivered' => 0,
+            'read' => 0,
+            'failed' => 0,
+            'inbound' => 0,
+        ];
+
+        /** @var Tenant|null $tenant */
+        $tenant = Filament::getTenant();
+        if (! $tenant) {
+            return $counts;
+        }
+
+        $rows = Message::query()
+            ->selectRaw('status, direction, COUNT(*) as aggregate')
+            ->where('tenant_id', $tenant->id)
+            ->groupBy('status', 'direction')
+            ->get();
+
+        foreach ($rows as $row) {
+            $qty = (int) $row->aggregate;
+            $counts['all'] += $qty;
+
+            if ($row->direction === 'inbound') {
+                $counts['inbound'] += $qty;
+            }
+            if (in_array($row->status, ['queued', 'processing'], true)) {
+                $counts['queued'] += $qty;
+            } elseif (isset($counts[$row->status])) {
+                $counts[$row->status] += $qty;
+            }
+        }
+
+        return $counts;
     }
 
     public function getTabs(): array

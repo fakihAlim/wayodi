@@ -94,6 +94,8 @@ class MessageResource extends Resource
         return $table
             ->modifyQueryUsing(fn ($query) => $query->with(['contact:id,name', 'device:id,name']))
             ->poll('6s')
+            ->defaultPaginationPageOption(15)
+            ->paginated([15, 25, 50])
             ->defaultSort('created_at', 'desc')
             ->columns([
                 TextColumn::make('created_at')
