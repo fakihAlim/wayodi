@@ -54,6 +54,19 @@ class QuotaGuardService
      */
     public function reserveOutboundMessage(Tenant $tenant): bool
     {
+        return $this->reserveOutboundBatch($tenant, 1);
+    }
+
+    /**
+     * Atomically reserves multiple outbound message quota slots in a single update.
+     * Returns true if finite quota slots were reserved (so failures can refund them).
+     */
+    public function reserveOutboundBatch(Tenant $tenant, int $count): bool
+    {
+        if ($count <= 0) {
+            return false;
+        }
+
         $subscription = $this->ensureActiveSubscription($tenant);
         $limit = $subscription->plan?->monthly_message_limit;
 
@@ -61,13 +74,22 @@ class QuotaGuardService
             return false; // Unlimited plan
         }
 
+        if ($count > $limit) {
+            throw new QuotaExceededException("Kuota pengiriman pesan bulanan ({$limit} pesan) tidak mencukupi untuk {$count} penerima.");
+        }
+
         $updated = DB::table('subscriptions')
             ->where('id', $subscription->id)
-            ->where('messages_used', '<', $limit)
-            ->increment('messages_used');
+            ->where('messages_used', '<=', $limit - $count)
+            ->increment('messages_used', $count);
 
         if ($updated === 0) {
-            throw new QuotaExceededException("Kuota pengiriman pesan bulanan ({$limit} pesan) telah habis.");
+            $remaining = max(0, $limit - (int) DB::table('subscriptions')->where('id', $subscription->id)->value('messages_used'));
+            $message = $count === 1
+                ? "Kuota pengiriman pesan bulanan ({$limit} pesan) telah habis."
+                : "Sisa kuota pengiriman pesan bulanan ({$remaining} pesan) tidak mencukupi untuk {$count} penerima.";
+
+            throw new QuotaExceededException($message);
         }
 
         return true;

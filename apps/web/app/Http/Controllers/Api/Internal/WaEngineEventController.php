@@ -10,10 +10,12 @@ use App\Models\Device;
 use App\Models\Message;
 use App\Models\WaNode;
 use App\Services\ChatwootService;
+use App\Services\MediaAutoDownloadService;
 use App\Services\PhoneNormalizer;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -102,6 +104,10 @@ class WaEngineEventController extends Controller
 
         $device->update($updates);
 
+        if ($status === 'connected') {
+            app(MediaAutoDownloadService::class)->syncDevice($device, deferred: true);
+        }
+
         if ($device->wantsWebhookEvent('device.status')) {
             DispatchWebhookJob::dispatch(
                 deviceId: $device->id,
@@ -183,6 +189,11 @@ class WaEngineEventController extends Controller
             return;
         }
 
+        $revokedAt = ! empty($data['revoked_at'])
+            ? Carbon::createFromTimestamp((int) $data['revoked_at'])
+            : now();
+        $revokedBy = ! empty($data['revoked_by']) ? Str::limit((string) $data['revoked_by'], 40, '') : null;
+
         /** @var Message|null $message */
         $message = Message::query()
             ->where('device_id', $device->id)
@@ -190,18 +201,24 @@ class WaEngineEventController extends Controller
             ->first();
 
         if (! $message) {
+            // Buffer briefly in case message.revoked arrives before message.received finishes saving.
+            Cache::put("pending_revoke:{$device->id}:{$waMessageId}", [
+                'revoked_at' => $revokedAt->timestamp,
+                'revoked_by' => $revokedBy,
+            ], 300);
+
             return;
         }
 
-        $revokedAt = ! empty($data['revoked_at'])
-            ? Carbon::createFromTimestamp((int) $data['revoked_at'])
-            : now();
+        if ($message->is_revoked) {
+            return;
+        }
 
-        // Keep original body and media intact so CS agents can still read revoked messages.
+        // Keep original body, media, and metadata intact so CS agents can still read revoked messages.
         $message->update([
             'is_revoked' => true,
             'revoked_at' => $revokedAt,
-            'revoked_by' => ! empty($data['revoked_by']) ? Str::limit((string) $data['revoked_by'], 40, '') : null,
+            'revoked_by' => $revokedBy,
         ]);
     }
 
@@ -261,13 +278,47 @@ class WaEngineEventController extends Controller
             $senderPhone = $normalized;
         }
 
+        $msgType = (string) ($data['type'] ?? 'text');
+        $mimeType = ! empty($data['mime_type']) ? strtolower(trim(explode(';', (string) $data['mime_type'])[0])) : null;
+        $filename = ! empty($data['filename']) ? basename((string) $data['filename']) : null;
+        $hasIncomingMedia = (! empty($data['media_base64']) && is_string($data['media_base64'])) || ! empty($data['media_id']);
+
         $waMessageId = (string) ($data['wa_message_id'] ?? '');
         if ($waMessageId !== '') {
-            $alreadyExists = Message::query()
+            /** @var Message|null $existingMessage */
+            $existingMessage = Message::query()
                 ->where('device_id', $device->id)
                 ->where('wa_message_id', $waMessageId)
-                ->exists();
-            if ($alreadyExists) {
+                ->first();
+
+            if ($existingMessage) {
+                $existingMeta = is_array($existingMessage->metadata) ? $existingMessage->metadata : [];
+                $missingStoredMedia = empty($existingMessage->media_path) && empty($existingMeta['media_node_id']);
+
+                // Backfill media if an earlier history sync stored this message without downloading media.
+                if ($missingStoredMedia && $hasIncomingMedia && $msgType !== 'reaction') {
+                    [$bfDisk, $bfPath, $bfMime, $bfFilename] = $this->persistInboundMedia($data, $msgType, $mimeType, $filename);
+                    $updates = [];
+                    if ($bfPath !== null) {
+                        $updates['media_disk'] = $bfDisk;
+                        $updates['media_path'] = $bfPath;
+                    }
+                    if ($bfMime !== null) {
+                        $updates['media_mime'] = $bfMime;
+                    }
+                    if ($bfFilename !== null) {
+                        $updates['media_filename'] = $bfFilename;
+                    }
+                    if (! empty($data['media_id'])) {
+                        $existingMeta['media_node_id'] = (string) $data['media_id'];
+                        $existingMeta['media_size'] = isset($data['media_size']) ? (int) $data['media_size'] : null;
+                        $updates['metadata'] = $existingMeta;
+                    }
+                    if ($updates !== []) {
+                        $existingMessage->update($updates);
+                    }
+                }
+
                 return;
             }
         }
@@ -282,8 +333,6 @@ class WaEngineEventController extends Controller
         $receivedAt = ! empty($data['received_at'])
             ? Carbon::createFromTimestamp((int) $data['received_at'])
             : now();
-
-        $msgType = (string) ($data['type'] ?? 'text');
 
         // Apply reaction directly onto the target message metadata instead of creating a standalone bubble.
         if ($msgType === 'reaction') {
@@ -309,8 +358,145 @@ class WaEngineEventController extends Controller
             }
             return;
         }
-        $mimeType = ! empty($data['mime_type']) ? strtolower(trim(explode(';', (string) $data['mime_type'])[0])) : null;
-        $filename = ! empty($data['filename']) ? basename((string) $data['filename']) : null;
+
+        [$mediaDisk, $mediaPath, $mimeType, $filename] = $this->persistInboundMedia($data, $msgType, $mimeType, $filename);
+
+        $defaultLabel = match ($msgType) {
+            'sticker' => '[Sticker]',
+            'image' => '[Gambar]',
+            'video' => '[Video]',
+            'audio' => '[Audio]',
+            'location' => '[Lokasi]',
+            'contact' => '[Kontak]',
+            default => $filename ? '[Media] ' . $filename : '[Media]',
+        };
+        $previewText = (string) (($data['text'] ?? '') !== '' ? $data['text'] : $defaultLabel);
+
+        $groupName = ! empty($data['group_name']) ? trim((string) $data['group_name']) : null;
+        $pushName = trim((string) ($data['push_name'] ?? '')) ?: null;
+        $savedName = trim((string) ($data['saved_name'] ?? '')) ?: null;
+        $groupSenderName = ($isGroup && $senderPhone)
+            ? Contact::query()
+                ->where('tenant_id', $device->tenant_id)
+                ->where('phone_number', $senderPhone)
+                ->value('name')
+            : null;
+        $senderDisplayName = $groupSenderName ?: ($contact?->name ?: ($savedName ?: ($pushName ?: $senderPhone)));
+
+        $conversation = Conversation::query()->firstOrCreate(
+            [
+                'tenant_id' => $device->tenant_id,
+                'device_id' => $device->id,
+                'phone_number' => $conversationKey,
+            ],
+            [
+                'is_group' => $isGroup,
+                'auto_download_media' => (bool) ($contact?->auto_download_media ?? false),
+                'contact_id' => $contact?->id,
+                'contact_name' => $isGroup ? ($groupName ?: $conversationKey) : ($contact?->name ?: ($savedName ?: $pushName)),
+                'status' => 'open',
+                'unread_count' => 0,
+            ],
+        );
+
+        $conversationName = $isGroup
+            ? ($groupName ?: $conversation->contact_name ?: $conversationKey)
+            : ($contact?->name ?: ($savedName ?: ($isFromMe ? $conversation->contact_name : ($pushName ?: $conversation->contact_name))));
+
+        $isNewer = $conversation->last_message_at === null || $receivedAt->greaterThanOrEqualTo($conversation->last_message_at);
+
+        $conversation->forceFill([
+            'is_group' => $isGroup,
+            'contact_id' => $conversation->contact_id ?? $contact?->id,
+            'contact_name' => $conversationName,
+            'status' => ($isFromMe || $isHistory) ? $conversation->status : 'open',
+            'resolved_at' => ($isFromMe || $isHistory) ? $conversation->resolved_at : null,
+            'unread_count' => ($isFromMe || $isHistory) ? $conversation->unread_count : ($conversation->unread_count + 1),
+            'last_message_preview' => $isNewer ? Str::limit($isGroup && ! $isFromMe && $senderDisplayName ? "{$senderDisplayName}: {$previewText}" : $previewText, 240) : $conversation->last_message_preview,
+            'last_message_direction' => $isNewer ? ($isFromMe ? 'outbound' : 'inbound') : $conversation->last_message_direction,
+            'last_message_at' => $isNewer ? $receivedAt : $conversation->last_message_at,
+        ])->save();
+
+        $inboundMeta = [];
+        if (! empty($data['quoted_message_id'])) {
+            $inboundMeta['quoted_message_id'] = (string) $data['quoted_message_id'];
+        }
+        if (! empty($data['quoted_sender'])) {
+            $inboundMeta['quoted_sender'] = (string) $data['quoted_sender'];
+        }
+        if (! empty($data['quoted_text'])) {
+            $inboundMeta['quoted_text'] = (string) $data['quoted_text'];
+        }
+        if (! empty($data['media_id'])) {
+            $inboundMeta['media_node_id'] = (string) $data['media_id'];
+            $inboundMeta['media_size'] = isset($data['media_size']) ? (int) $data['media_size'] : null;
+        }
+        $inboundMeta = $inboundMeta !== [] ? $inboundMeta : null;
+
+        $pendingRevoke = $waMessageId !== '' ? Cache::pull("pending_revoke:{$device->id}:{$waMessageId}") : null;
+
+        $message = Message::query()->create([
+            'tenant_id' => $device->tenant_id,
+            'device_id' => $device->id,
+            'contact_id' => $contact?->id,
+            'conversation_id' => $conversation->id,
+            'direction' => $isFromMe ? 'outbound' : 'inbound',
+            'phone_number' => $conversationKey,
+            'sender_name' => $isFromMe ? 'HP / WhatsApp Web' : $senderDisplayName,
+            'type' => $msgType,
+            'body' => $data['text'] ?? null,
+            'media_disk' => $mediaDisk,
+            'media_path' => $mediaPath,
+            'media_mime' => $mimeType,
+            'media_filename' => $filename,
+            'wa_message_id' => $waMessageId ?: null,
+            'metadata' => $inboundMeta,
+            'status' => $isFromMe ? 'sent' : 'received',
+            'is_revoked' => is_array($pendingRevoke),
+            'revoked_at' => is_array($pendingRevoke) && ! empty($pendingRevoke['revoked_at'])
+                ? Carbon::createFromTimestamp((int) $pendingRevoke['revoked_at'])
+                : null,
+            'revoked_by' => is_array($pendingRevoke) ? ($pendingRevoke['revoked_by'] ?? null) : null,
+            'source' => $isHistory ? 'history' : ($isFromMe ? 'phone' : 'inbound'),
+            'sent_at' => $isFromMe ? $receivedAt : null,
+            'created_at' => $receivedAt,
+        ]);
+
+        if (! $isHistory) {
+            app(ChatwootService::class)->mirrorMessage($device, $message, $conversationName);
+        }
+
+        if (! $isFromMe && ! $isHistory && $device->wantsWebhookEvent('message.received')) {
+            DispatchWebhookJob::dispatch(
+                deviceId: $device->id,
+                event: 'message.received',
+                payload: [
+                    'event' => 'message.received',
+                    'message_id' => $message->id,
+                    'wa_message_id' => $message->wa_message_id,
+                    'device_id' => $device->id,
+                    'device_number' => $device->phone_number,
+                    'from' => $conversationKey,
+                    'is_group' => $isGroup,
+                    'group_name' => $groupName,
+                    'sender_phone' => $senderPhone,
+                    'sender_name' => $message->sender_name,
+                    'type' => $message->type,
+                    'text' => $message->body,
+                    'mime_type' => $message->media_mime,
+                    'filename' => $message->media_filename,
+                    'received_at' => $receivedAt->toIso8601String(),
+                ],
+                messageId: $message->id,
+            )->onQueue('webhooks');
+        }
+    }
+
+    /**
+     * @return array{0: ?string, 1: ?string, 2: ?string, 3: ?string}
+     */
+    protected function persistInboundMedia(array $data, string $msgType, ?string $mimeType, ?string $filename): array
+    {
         $mediaDisk = null;
         $mediaPath = null;
 
@@ -357,126 +543,6 @@ class WaEngineEventController extends Controller
             }
         }
 
-        $defaultLabel = match ($msgType) {
-            'sticker' => '[Sticker]',
-            'image' => '[Gambar]',
-            'video' => '[Video]',
-            'audio' => '[Audio]',
-            'location' => '[Lokasi]',
-            'contact' => '[Kontak]',
-            default => $filename ? '[Media] ' . $filename : '[Media]',
-        };
-        $previewText = (string) (($data['text'] ?? '') !== '' ? $data['text'] : $defaultLabel);
-
-        $groupName = ! empty($data['group_name']) ? trim((string) $data['group_name']) : null;
-        $pushName = trim((string) ($data['push_name'] ?? '')) ?: null;
-        $savedName = trim((string) ($data['saved_name'] ?? '')) ?: null;
-        $groupSenderName = ($isGroup && $senderPhone)
-            ? Contact::query()
-                ->where('tenant_id', $device->tenant_id)
-                ->where('phone_number', $senderPhone)
-                ->value('name')
-            : null;
-        $senderDisplayName = $groupSenderName ?: ($contact?->name ?: ($savedName ?: ($pushName ?: $senderPhone)));
-
-        $conversation = Conversation::query()->firstOrCreate(
-            [
-                'tenant_id' => $device->tenant_id,
-                'device_id' => $device->id,
-                'phone_number' => $conversationKey,
-            ],
-            [
-                'is_group' => $isGroup,
-                'contact_id' => $contact?->id,
-                'contact_name' => $isGroup ? ($groupName ?: $conversationKey) : ($contact?->name ?: ($savedName ?: $pushName)),
-                'status' => 'open',
-                'unread_count' => 0,
-            ],
-        );
-
-        $conversationName = $isGroup
-            ? ($groupName ?: $conversation->contact_name ?: $conversationKey)
-            : ($contact?->name ?: ($savedName ?: ($isFromMe ? $conversation->contact_name : ($pushName ?: $conversation->contact_name))));
-
-        $isNewer = $conversation->last_message_at === null || $receivedAt->greaterThanOrEqualTo($conversation->last_message_at);
-
-        $conversation->forceFill([
-            'is_group' => $isGroup,
-            'contact_id' => $conversation->contact_id ?? $contact?->id,
-            'contact_name' => $conversationName,
-            'status' => ($isFromMe || $isHistory) ? $conversation->status : 'open',
-            'resolved_at' => ($isFromMe || $isHistory) ? $conversation->resolved_at : null,
-            'unread_count' => ($isFromMe || $isHistory) ? $conversation->unread_count : ($conversation->unread_count + 1),
-            'last_message_preview' => $isNewer ? Str::limit($isGroup && ! $isFromMe && $senderDisplayName ? "{$senderDisplayName}: {$previewText}" : $previewText, 240) : $conversation->last_message_preview,
-            'last_message_direction' => $isNewer ? ($isFromMe ? 'outbound' : 'inbound') : $conversation->last_message_direction,
-            'last_message_at' => $isNewer ? $receivedAt : $conversation->last_message_at,
-        ])->save();
-
-        $inboundMeta = [];
-        if (! empty($data['quoted_message_id'])) {
-            $inboundMeta['quoted_message_id'] = (string) $data['quoted_message_id'];
-        }
-        if (! empty($data['quoted_sender'])) {
-            $inboundMeta['quoted_sender'] = (string) $data['quoted_sender'];
-        }
-        if (! empty($data['quoted_text'])) {
-            $inboundMeta['quoted_text'] = (string) $data['quoted_text'];
-        }
-        if (! empty($data['media_id'])) {
-            $inboundMeta['media_node_id'] = (string) $data['media_id'];
-            $inboundMeta['media_size'] = isset($data['media_size']) ? (int) $data['media_size'] : null;
-        }
-        $inboundMeta = $inboundMeta !== [] ? $inboundMeta : null;
-
-        $message = Message::query()->create([
-            'tenant_id' => $device->tenant_id,
-            'device_id' => $device->id,
-            'contact_id' => $contact?->id,
-            'conversation_id' => $conversation->id,
-            'direction' => $isFromMe ? 'outbound' : 'inbound',
-            'phone_number' => $conversationKey,
-            'sender_name' => $isFromMe ? 'HP / WhatsApp Web' : $senderDisplayName,
-            'type' => $msgType,
-            'body' => $data['text'] ?? null,
-            'media_disk' => $mediaDisk,
-            'media_path' => $mediaPath,
-            'media_mime' => $mimeType,
-            'media_filename' => $filename,
-            'wa_message_id' => $waMessageId ?: null,
-            'metadata' => $inboundMeta,
-            'status' => $isFromMe ? 'sent' : 'received',
-            'source' => $isHistory ? 'history' : ($isFromMe ? 'phone' : 'inbound'),
-            'sent_at' => $isFromMe ? $receivedAt : null,
-            'created_at' => $receivedAt,
-        ]);
-
-        if (! $isHistory) {
-            app(ChatwootService::class)->mirrorMessage($device, $message, $conversationName);
-        }
-
-        if (! $isFromMe && ! $isHistory && $device->wantsWebhookEvent('message.received')) {
-            DispatchWebhookJob::dispatch(
-                deviceId: $device->id,
-                event: 'message.received',
-                payload: [
-                    'event' => 'message.received',
-                    'message_id' => $message->id,
-                    'wa_message_id' => $message->wa_message_id,
-                    'device_id' => $device->id,
-                    'device_number' => $device->phone_number,
-                    'from' => $conversationKey,
-                    'is_group' => $isGroup,
-                    'group_name' => $groupName,
-                    'sender_phone' => $senderPhone,
-                    'sender_name' => $message->sender_name,
-                    'type' => $message->type,
-                    'text' => $message->body,
-                    'mime_type' => $message->media_mime,
-                    'filename' => $message->media_filename,
-                    'received_at' => $receivedAt->toIso8601String(),
-                ],
-                messageId: $message->id,
-            )->onQueue('webhooks');
-        }
+        return [$mediaDisk, $mediaPath, $mimeType, $filename];
     }
 }

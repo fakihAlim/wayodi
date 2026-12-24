@@ -668,7 +668,7 @@
         };
     @endphp
 
-    <div class="gc-root" wire:poll.6s>
+    <div class="gc-root" wire:poll.visible.6s>
         <div class="gc-grid">
             {{-- LEFT FLOATING CARD: Chats List --}}
             <aside class="gc-card gc-left">
@@ -765,27 +765,10 @@
                     @php
                         $active = $this->selectedConversation;
                         $activeName = $active->contact_name ?: $active->phone_number;
-                        $allThreadQuery = \App\Models\Message::query()
-                            ->with('user')
-                            ->where('tenant_id', $active->tenant_id)
-                            ->where('device_id', $active->device_id)
-                            ->where(function ($q) use ($active): void {
-                                $q->where('conversation_id', $active->id)
-                                    ->orWhere('phone_number', $active->phone_number);
-                            });
-
-                        $allThreadMessages = (clone $allThreadQuery)->orderBy('created_at')->get();
-                        $messagesByWaId = $allThreadMessages->whereNotNull('wa_message_id')->keyBy('wa_message_id');
-
-                        $threadMessages = $allThreadMessages;
-                        $tSearch = trim($threadSearch);
-                        if ($tSearch !== '') {
-                            $needle = mb_strtolower($tSearch);
-                            $threadMessages = $threadMessages->filter(fn ($m) => str_contains(mb_strtolower((string) $m->body), $needle) || str_contains(mb_strtolower((string) $m->media_filename), $needle));
-                        }
-                        if ($mediaOnly) {
-                            $threadMessages = $threadMessages->filter(fn ($m) => in_array($m->type, ['image', 'video', 'audio', 'document', 'sticker'], true) || $m->hasMedia());
-                        }
+                        $threadData = $this->threadData;
+                        $threadMessages = $threadData['messages'];
+                        $messagesByWaId = $threadData['messagesByWaId'];
+                        $hasMoreMessages = $threadData['hasMore'];
                         $lastDateKey = null;
                     @endphp
 
@@ -803,6 +786,14 @@
                         </div>
 
                         <div class="gc-head-actions">
+                            <button
+                                type="button"
+                                wire:click="toggleAutoDownloadMedia"
+                                class="gc-pill-btn {{ $active->auto_download_media ? 'active' : '' }}"
+                                title="Otomatis download &amp; simpan permanen semua media dari chat ini (termasuk file besar &amp; sync riwayat)"
+                            >
+                                {{ $active->auto_download_media ? 'Auto Media: ON' : 'Auto Media' }}
+                            </button>
                             @if (! $active->is_group)
                                 <button type="button" wire:click="toggleEditContactPanel" class="gc-pill-btn {{ $showEditContactPanel ? 'active' : '' }}" title="Simpan atau ubah nama di Buku Kontak">
                                     {{ $active->contact_id ? 'Ubah Nama' : 'Simpan Kontak' }}
@@ -897,6 +888,21 @@
                         }"
                         @wa-scroll-bottom.window="$nextTick(() => scrollBottom(true))"
                     >
+                        @if ($hasMoreMessages)
+                            <div style="display: flex; justify-content: center; margin-bottom: 4px;">
+                                <button
+                                    type="button"
+                                    wire:click="loadOlderMessages"
+                                    wire:loading.attr="disabled"
+                                    wire:target="loadOlderMessages"
+                                    class="gc-pill-btn"
+                                >
+                                    <span wire:loading.remove wire:target="loadOlderMessages">Muat pesan lebih lama</span>
+                                    <span wire:loading wire:target="loadOlderMessages">Memuat...</span>
+                                </button>
+                            </div>
+                        @endif
+
                         @forelse ($threadMessages as $msg)
                             @php
                                 $msgLocal = $msg->created_at?->copy()->timezone($tz);
@@ -952,7 +958,7 @@
 
                                     @if ($msg->is_revoked)
                                         <div style="font-size: 10.5px; font-weight: 700; color: var(--gc-danger); text-transform: uppercase; margin-bottom: 3px;">
-                                            Dihapus pengirim {{ $msg->revoked_at ? '(' . $msg->revoked_at->copy()->timezone($tz)->format('H:i') . ')' : '' }}
+                                            Dihapus {{ $msg->revoked_by ? 'oleh ' . $msg->revoked_by : 'pengirim' }} {{ $msg->revoked_at ? '(' . $msg->revoked_at->copy()->timezone($tz)->format('H:i') . ')' : '' }} &bull; tetap terbaca
                                         </div>
                                     @endif
 
@@ -965,20 +971,20 @@
 
                                     @if ($isSticker)
                                         <a href="{{ $mediaUrl }}" target="_blank" rel="noopener noreferrer" style="display: block;">
-                                            <img src="{{ $mediaUrl }}" alt="Sticker" loading="lazy" onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';" class="gc-media-sticker" />
+                                            <img src="{{ $mediaUrl }}" alt="Sticker" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';" class="gc-media-sticker" />
                                             <span style="display: none; font-size: 12px; font-style: italic; color: var(--gc-muted);">[Sticker tidak tersedia]</span>
                                         </a>
                                     @elseif ($mediaUrl && $msg->isImage())
                                         <a href="{{ $mediaUrl }}" target="_blank" rel="noopener noreferrer" style="display: block; margin-bottom: {{ $msg->body ? '5px' : '0' }};">
-                                            <img src="{{ $mediaUrl }}" alt="{{ $msg->media_filename ?: 'Gambar' }}" loading="lazy" onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';" class="gc-media-img" />
+                                            <img src="{{ $mediaUrl }}" alt="{{ $msg->media_filename ?: 'Gambar' }}" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';" class="gc-media-img" />
                                             <span style="display: none; font-size: 12px; font-style: italic; color: var(--gc-muted);">[Gambar tidak tersedia]</span>
                                         </a>
                                     @elseif ($isVideo)
-                                        <video controls preload="metadata" style="max-width: 100%; max-height: 240px; border-radius: 8px; margin-bottom: {{ $msg->body ? '5px' : '0' }};">
+                                        <video controls preload="none" style="max-width: 100%; max-height: 240px; border-radius: 8px; margin-bottom: {{ $msg->body ? '5px' : '0' }};">
                                             <source src="{{ $mediaUrl }}" type="{{ $msg->media_mime ?: 'video/mp4' }}">
                                         </video>
                                     @elseif ($isAudio)
-                                        <audio controls preload="metadata" style="width: 230px; max-width: 100%; height: 34px;">
+                                        <audio controls preload="none" style="width: 230px; max-width: 100%; height: 34px;">
                                             <source src="{{ $mediaUrl }}" type="{{ $msg->media_mime ?: 'audio/ogg' }}">
                                         </audio>
                                     @elseif ($mediaUrl)
@@ -997,6 +1003,12 @@
 
                                     @if ($msg->body && ! in_array($msg->type, ['location', 'contact'], true))
                                         <div class="wa-text" style="white-space: pre-wrap;">{!! \App\Services\WhatsAppFormatter::toHtml($msg->body) !!}</div>
+                                    @endif
+
+                                    @if (! empty($meta['original_body']) && (string) $meta['original_body'] !== (string) $msg->body)
+                                        <div style="margin-top: 4px; padding: 4px 8px; border-radius: 6px; background: var(--gc-quote-bg); font-size: 11px; color: var(--gc-muted);">
+                                            <strong>Teks awal:</strong> <span class="wa-text">{!! \App\Services\WhatsAppFormatter::toHtml((string) $meta['original_body']) !!}</span>
+                                        </div>
                                     @endif
 
                                     <div class="gc-msg-meta">
@@ -1047,7 +1059,7 @@
                     </div>
 
                     <div class="gc-thread-status">
-                        <span>{{ $threadMessages->count() }} pesan ditampilkan</span>
+                        <span>{{ $hasMoreMessages ? $threadMessages->count() . ' pesan terbaru ditampilkan' : $threadMessages->count() . ' pesan ditampilkan' }}</span>
                         <span>Zona waktu: GMT+7 (WIB)</span>
                     </div>
 

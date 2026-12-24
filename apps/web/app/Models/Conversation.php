@@ -17,6 +17,7 @@ class Conversation extends Model
         'contact_id',
         'phone_number',
         'is_group',
+        'auto_download_media',
         'contact_name',
         'assigned_user_id',
         'status',
@@ -31,6 +32,7 @@ class Conversation extends Model
     {
         return [
             'is_group' => 'boolean',
+            'auto_download_media' => 'boolean',
             'unread_count' => 'integer',
             'last_message_at' => 'datetime',
             'resolved_at' => 'datetime',

@@ -71,6 +71,8 @@ class SendTestMessage extends Page
 
     public int $pollSelectableCount = 1;
 
+    public bool $groupsLoaded = false;
+
     public function mount(): void
     {
         /** @var Tenant|null $tenant */
@@ -81,6 +83,42 @@ class SendTestMessage extends Page
                 ->where('status', 'connected')
                 ->value('id');
             $this->deviceId = (string) ($firstConnected ?? Device::query()->where('tenant_id', $tenant->id)->value('id') ?? '');
+        }
+    }
+
+    public function updatedDeviceId(): void
+    {
+        $this->groupsLoaded = false;
+        $this->loadGroups();
+    }
+
+    public function loadGroups(bool $force = false): void
+    {
+        $this->groupsLoaded = true;
+        if ($this->deviceId === '') {
+            return;
+        }
+
+        $cacheKey = "wa_groups_{$this->deviceId}";
+        if (! $force && Cache::has($cacheKey)) {
+            return;
+        }
+
+        $tenant = Filament::getTenant();
+        $device = Device::query()
+            ->with('waNode')
+            ->where('tenant_id', $tenant?->id)
+            ->find($this->deviceId);
+
+        if (! $device || $device->status !== 'connected') {
+            return;
+        }
+
+        try {
+            $groups = app(WaEngineClient::class)->listGroups($device, 6);
+            Cache::put($cacheKey, $groups, 300);
+        } catch (Throwable) {
+            Cache::put($cacheKey, [], 60);
         }
     }
 
@@ -222,6 +260,7 @@ class SendTestMessage extends Page
         }
 
         return Contact::query()
+            ->select(['id', 'name', 'phone_number'])
             ->where('tenant_id', $tenant->id)
             ->orderBy('name')
             ->limit(200)
@@ -234,22 +273,8 @@ class SendTestMessage extends Page
             return [];
         }
 
-        $tenant = Filament::getTenant();
-        $device = Device::query()
-            ->with('waNode')
-            ->where('tenant_id', $tenant?->id)
-            ->find($this->deviceId);
+        $cached = Cache::get("wa_groups_{$this->deviceId}");
 
-        if (! $device || $device->status !== 'connected') {
-            return [];
-        }
-
-        return Cache::remember("wa_groups_{$device->id}", 60, function () use ($device): array {
-            try {
-                return app(WaEngineClient::class)->listGroups($device);
-            } catch (Throwable) {
-                return [];
-            }
-        });
+        return is_array($cached) ? $cached : [];
     }
 }

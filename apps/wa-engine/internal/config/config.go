@@ -14,8 +14,9 @@ type Config struct {
 	MediaDir           string
 	LaravelCallbackURL string
 	LogLevel           string
-	MaxMediaBytes      int64
-	FullHistorySync    bool
+	MaxMediaBytes        int64
+	AutoDownloadMaxBytes int64
+	FullHistorySync      bool
 }
 
 func Load() Config {
@@ -23,6 +24,13 @@ func Load() Config {
 	if raw := os.Getenv("WA_MAX_MEDIA_MB"); raw != "" {
 		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil && parsed > 0 {
 			maxMB = parsed
+		}
+	}
+
+	autoDLMaxMB := int64(500)
+	if raw := os.Getenv("WA_AUTO_DOWNLOAD_MAX_MB"); raw != "" {
+		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil && parsed >= 0 {
+			autoDLMaxMB = parsed
 		}
 	}
 
@@ -37,15 +45,16 @@ func Load() Config {
 	defaultMediaDir := filepath.Join(filepath.Dir(sessionsDir), "media")
 
 	return Config{
-		NodeID:             envOr("WA_NODE_ID", "local-node-1"),
-		ListenAddr:         envOr("WA_LISTEN_ADDR", "127.0.0.1:8081"),
-		InternalSecret:     envOr("WA_INTERNAL_SECRET", "change-me-internal-secret"),
-		SessionsDir:        sessionsDir,
-		MediaDir:           envOr("WA_MEDIA_DIR", defaultMediaDir),
-		LaravelCallbackURL: envOr("WA_LARAVEL_CALLBACK_URL", "http://127.0.0.1:8000/api/internal/wa-events"),
-		LogLevel:           envOr("WA_LOG_LEVEL", "INFO"),
-		MaxMediaBytes:      maxMB * 1024 * 1024,
-		FullHistorySync:    fullHistorySync,
+		NodeID:               envOr("WA_NODE_ID", "local-node-1"),
+		ListenAddr:           envOr("WA_LISTEN_ADDR", "127.0.0.1:8081"),
+		InternalSecret:       envOr("WA_INTERNAL_SECRET", "change-me-internal-secret"),
+		SessionsDir:          sessionsDir,
+		MediaDir:             envOr("WA_MEDIA_DIR", defaultMediaDir),
+		LaravelCallbackURL:   envOr("WA_LARAVEL_CALLBACK_URL", "http://127.0.0.1:8000/api/internal/wa-events"),
+		LogLevel:             envOr("WA_LOG_LEVEL", "INFO"),
+		MaxMediaBytes:        maxMB * 1024 * 1024,
+		AutoDownloadMaxBytes: autoDLMaxMB * 1024 * 1024,
+		FullHistorySync:      fullHistorySync,
 	}
 }
 

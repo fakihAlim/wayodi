@@ -4,9 +4,11 @@ namespace App\Filament\App\Pages;
 
 use App\Models\Conversation;
 use App\Models\Device;
+use App\Models\Message;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\InboxService;
+use App\Services\MediaAutoDownloadService;
 use App\Services\PhonebookSyncService;
 use BackedEnum;
 use Filament\Facades\Filament;
@@ -95,24 +97,34 @@ class SharedInbox extends Page
 
     public int $syncHistoryCount = 50;
 
+    public int $messageLimit = 60;
+
     public function mount(): void
     {
-        $first = $this->getConversationsProperty()->first();
+        $first = $this->conversations->first();
         if ($first) {
-            $this->selectConversation($first->id);
+            $this->selectConversation($first->id, $first);
         }
     }
 
-    public function selectConversation(string $conversationId): void
+    public function loadOlderMessages(): void
+    {
+        $this->messageLimit = min(2000, $this->messageLimit + 60);
+    }
+
+    public function selectConversation(string $conversationId, ?Conversation $preloaded = null): void
     {
         $tenant = $this->getTenant();
         if (! $tenant) {
             return;
         }
 
-        $conversation = Conversation::query()
-            ->where('tenant_id', $tenant->id)
-            ->find($conversationId);
+        $conversation = ($preloaded && $preloaded->id === $conversationId && $preloaded->tenant_id === $tenant->id)
+            ? $preloaded
+            : ($this->conversations->firstWhere('id', $conversationId)
+                ?? Conversation::query()
+                    ->where('tenant_id', $tenant->id)
+                    ->find($conversationId));
 
         if (! $conversation) {
             return;
@@ -121,6 +133,7 @@ class SharedInbox extends Page
         $this->selectedConversationId = $conversation->id;
         $this->threadSearch = '';
         $this->mediaOnly = false;
+        $this->messageLimit = 60;
         $this->cancelReply();
         $this->cancelEdit();
         $this->specialPanel = '';
@@ -154,6 +167,8 @@ class SharedInbox extends Page
 
         if (! $device) {
             $device = Device::query()->with('waNode')->where('tenant_id', $tenant->id)->first();
+        } else {
+            $device->loadMissing('waNode');
         }
 
         try {
@@ -240,6 +255,25 @@ class SharedInbox extends Page
                 ->danger()
                 ->send();
         }
+    }
+
+    public function toggleAutoDownloadMedia(MediaAutoDownloadService $autoDL): void
+    {
+        $conversation = $this->selectedConversation;
+        if (! $conversation) {
+            return;
+        }
+
+        $next = ! (bool) $conversation->auto_download_media;
+        $autoDL->setForConversation($conversation, $next);
+
+        Notification::make()
+            ->title($next ? 'Auto-download semua media aktif' : 'Auto-download semua media nonaktif')
+            ->body($next
+                ? 'Semua media (termasuk file besar & saat Sync Pesan) untuk chat ini akan diunduh otomatis dan disimpan permanen.'
+                : 'Chat ini kembali memakai batas media standar.')
+            ->success()
+            ->send();
     }
 
     public function syncChatHistory(InboxService $inboxService): void
@@ -643,7 +677,23 @@ class SharedInbox extends Page
         }
 
         $query = Conversation::query()
-            ->with(['device', 'assignedUser'])
+            ->select([
+                'id',
+                'tenant_id',
+                'device_id',
+                'contact_id',
+                'phone_number',
+                'is_group',
+                'auto_download_media',
+                'contact_name',
+                'assigned_user_id',
+                'status',
+                'unread_count',
+                'last_message_at',
+                'resolved_at',
+                'updated_at',
+            ])
+            ->with(['device:id,tenant_id,wa_node_id,name,phone_number,status,simulate_typing', 'assignedUser:id,name'])
             ->where('tenant_id', $tenant->id);
 
         if ($this->filter === 'mine') {
@@ -681,10 +731,128 @@ class SharedInbox extends Page
             return null;
         }
 
+        $fromList = $this->conversations->firstWhere('id', $this->selectedConversationId);
+        if ($fromList) {
+            return $fromList;
+        }
+
         return Conversation::query()
-            ->with(['device', 'assignedUser', 'messages.user'])
+            ->with(['device:id,tenant_id,wa_node_id,name,phone_number,status,simulate_typing', 'assignedUser:id,name'])
             ->where('tenant_id', $tenant->id)
             ->find($this->selectedConversationId);
+    }
+
+    /**
+     * @return array{messages: Collection, messagesByWaId: Collection, hasMore: bool}
+     */
+    public function getThreadDataProperty(): array
+    {
+        $active = $this->selectedConversation;
+        if (! $active) {
+            return [
+                'messages' => collect(),
+                'messagesByWaId' => collect(),
+                'hasMore' => false,
+            ];
+        }
+
+        $limit = max(20, min(2000, $this->messageLimit));
+        $tSearch = trim($this->threadSearch);
+        $like = $tSearch !== '' ? '%' . addcslashes($tSearch, '%_\\') . '%' : null;
+
+        $applyFilters = function ($query) use ($like): void {
+            if ($like !== null) {
+                $query->where(function ($q) use ($like): void {
+                    $q->where('body', 'like', $like)
+                        ->orWhere('media_filename', 'like', $like);
+                });
+            }
+
+            if ($this->mediaOnly) {
+                $query->where(function ($q): void {
+                    $q->whereIn('type', ['image', 'video', 'audio', 'document', 'sticker'])
+                        ->orWhere(function ($m): void {
+                            $m->whereNotNull('media_path')->where('media_path', '!=', '');
+                        })
+                        ->orWhere(function ($m): void {
+                            $m->whereNotNull('media_url')->where('media_url', '!=', '');
+                        });
+                });
+            }
+        };
+
+        // Split OR into two composite-index-friendly queries so MariaDB avoids index_merge/filesort.
+        $byConvQuery = Message::query()
+            ->with('user:id,name')
+            ->where('conversation_id', $active->id)
+            ->where('tenant_id', $active->tenant_id)
+            ->where('device_id', $active->device_id);
+        $applyFilters($byConvQuery);
+        $byConvRows = $byConvQuery
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->limit($limit + 1)
+            ->get();
+
+        $byPhoneQuery = Message::query()
+            ->with('user:id,name')
+            ->where('device_id', $active->device_id)
+            ->where('phone_number', $active->phone_number)
+            ->where('tenant_id', $active->tenant_id);
+        $applyFilters($byPhoneQuery);
+        $byPhoneRows = $byPhoneQuery
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->limit($limit + 1)
+            ->get();
+
+        $rows = $byConvRows
+            ->concat($byPhoneRows)
+            ->unique('id')
+            ->sort(function (Message $a, Message $b): int {
+                $tsCompare = ($b->created_at?->getTimestamp() ?? 0) <=> ($a->created_at?->getTimestamp() ?? 0);
+                if ($tsCompare !== 0) {
+                    return $tsCompare;
+                }
+
+                return strcmp((string) $b->id, (string) $a->id);
+            })
+            ->values();
+
+        $hasMore = $rows->count() > $limit;
+        if ($hasMore) {
+            $rows = $rows->take($limit);
+        }
+
+        $messages = $rows->reverse()->values();
+        $messagesByWaId = $messages->whereNotNull('wa_message_id')->keyBy('wa_message_id');
+
+        $missingQuotedIds = [];
+        foreach ($messages as $m) {
+            $meta = is_array($m->metadata) ? $m->metadata : [];
+            $quotedId = $meta['quoted_message_id'] ?? null;
+            if (is_string($quotedId) && $quotedId !== '' && ! $messagesByWaId->has($quotedId)) {
+                $missingQuotedIds[$quotedId] = $quotedId;
+            }
+        }
+
+        if ($missingQuotedIds !== []) {
+            $quotedMessages = Message::query()
+                ->select(['id', 'wa_message_id', 'direction', 'sender_name', 'phone_number', 'type', 'body'])
+                ->where('tenant_id', $active->tenant_id)
+                ->where('device_id', $active->device_id)
+                ->whereIn('wa_message_id', array_values($missingQuotedIds))
+                ->get()
+                ->keyBy('wa_message_id');
+
+            $messagesByWaId = $messagesByWaId->union($quotedMessages);
+        }
+
+        return [
+            'messages' => $messages,
+            'messagesByWaId' => $messagesByWaId,
+            'hasMore' => $hasMore,
+        ];
     }
 
     public function getAgentsProperty(): Collection
@@ -694,7 +862,7 @@ class SharedInbox extends Page
             return collect();
         }
 
-        return $tenant->users()->orderBy('users.name')->get();
+        return $tenant->users()->select(['users.id', 'users.name'])->orderBy('users.name')->get();
     }
 
     public function getConnectedDevicesProperty(): Collection
@@ -705,7 +873,7 @@ class SharedInbox extends Page
         }
 
         return Device::query()
-            ->with('waNode')
+            ->select(['id', 'tenant_id', 'wa_node_id', 'name', 'status', 'simulate_typing'])
             ->where('tenant_id', $tenant->id)
             ->where('status', 'connected')
             ->orderBy('name')

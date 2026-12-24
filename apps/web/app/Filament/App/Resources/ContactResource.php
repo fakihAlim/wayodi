@@ -6,6 +6,7 @@ use App\Filament\App\Resources\ContactResource\Pages;
 use App\Models\Contact;
 use App\Models\Device;
 use App\Models\Tenant;
+use App\Services\MediaAutoDownloadService;
 use App\Services\MessageDispatcher;
 use App\Services\WaEngineClient;
 use BackedEnum;
@@ -19,6 +20,7 @@ use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
@@ -72,6 +74,12 @@ class ContactResource extends Resource
                         ->multiple()
                         ->preload(),
 
+                    Toggle::make('auto_download_media')
+                        ->label('Otomatis download semua media')
+                        ->helperText('Jika aktif, semua foto, video, audio, dan dokumen dari kontak ini (termasuk file besar & hasil sync riwayat) otomatis diunduh dan disimpan permanen.')
+                        ->default(false)
+                        ->columnSpanFull(),
+
                     Textarea::make('notes')
                         ->label('Catatan')
                         ->maxLength(2000)
@@ -109,6 +117,11 @@ class ContactResource extends Resource
                     ->label('Terdaftar WA')
                     ->boolean()
                     ->placeholder('—'),
+
+                IconColumn::make('auto_download_media')
+                    ->label('Auto Media')
+                    ->boolean()
+                    ->tooltip('Otomatis unduh semua media dari kontak ini'),
 
                 TextColumn::make('updated_at')
                     ->label('Diperbarui')
@@ -207,6 +220,21 @@ class ContactResource extends Resource
                         } catch (Throwable $e) {
                             Notification::make()->title('Gagal mengecek nomor')->body($e->getMessage())->danger()->send();
                         }
+                    }),
+
+                Action::make('toggleAutoMedia')
+                    ->label(fn (Contact $record): string => $record->auto_download_media ? 'Stop Auto Media' : 'Auto Media')
+                    ->icon(fn (Contact $record): string => $record->auto_download_media ? 'heroicon-o-arrow-down-circle' : 'heroicon-o-cloud-arrow-down')
+                    ->color(fn (Contact $record): string => $record->auto_download_media ? 'warning' : 'gray')
+                    ->action(function (Contact $record, MediaAutoDownloadService $autoDL): void {
+                        $next = ! (bool) $record->auto_download_media;
+                        $autoDL->setForContact($record, $next);
+
+                        Notification::make()
+                            ->title($next ? 'Auto-download semua media diaktifkan' : 'Auto-download semua media dimatikan')
+                            ->body($record->name . ' (' . $record->phone_number . ')')
+                            ->success()
+                            ->send();
                     }),
 
                 EditAction::make(),

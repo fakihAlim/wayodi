@@ -59,6 +59,8 @@ class BroadcastMessage extends Page
 
     public int $duplicateCount = 0;
 
+    public bool $groupsLoaded = false;
+
     public function mount(): void
     {
         /** @var Tenant|null $tenant */
@@ -69,6 +71,42 @@ class BroadcastMessage extends Page
                 ->where('status', 'connected')
                 ->value('id');
             $this->deviceId = (string) ($firstConnected ?? Device::query()->where('tenant_id', $tenant->id)->value('id') ?? '');
+        }
+    }
+
+    public function updatedDeviceId(): void
+    {
+        $this->groupsLoaded = false;
+        $this->loadGroups();
+    }
+
+    public function loadGroups(bool $force = false): void
+    {
+        $this->groupsLoaded = true;
+        if ($this->deviceId === '') {
+            return;
+        }
+
+        $cacheKey = "wa_groups_{$this->deviceId}";
+        if (! $force && Cache::has($cacheKey)) {
+            return;
+        }
+
+        $tenant = Filament::getTenant();
+        $device = Device::query()
+            ->with('waNode')
+            ->where('tenant_id', $tenant?->id)
+            ->find($this->deviceId);
+
+        if (! $device || $device->status !== 'connected') {
+            return;
+        }
+
+        try {
+            $groups = app(WaEngineClient::class)->listGroups($device, 6);
+            Cache::put($cacheKey, $groups, 300);
+        } catch (Throwable) {
+            Cache::put($cacheKey, [], 60);
         }
     }
 
@@ -347,42 +385,37 @@ class BroadcastMessage extends Page
         }
 
         $total = count($this->parsedRecipients);
-        $queuedCount = 0;
         $staggeredBase = max(1, $this->delayIntervalSec);
+        $batchItems = [];
+
+        foreach ($this->parsedRecipients as $idx => $recipient) {
+            $personalizedText = str_replace(
+                ['{name}', '{phone}', '{nama}', '{nomor}'],
+                [$recipient['name'], $recipient['phone'], $recipient['name'], $recipient['phone']],
+                $this->textBody
+            );
+
+            $batchItems[] = [
+                'to' => $recipient['phone'],
+                'type' => $this->messageType,
+                'text' => $personalizedText ?: null,
+                'media_url' => $this->mediaUrl ?: null,
+                'source' => 'broadcast',
+                'options' => [
+                    'typing' => $this->simulateTyping,
+                    'delay_seconds' => $idx * $staggeredBase,
+                ],
+                'metadata' => [
+                    'broadcast' => true,
+                    'recipient_name' => $recipient['name'],
+                    'batch_index' => $idx + 1,
+                    'batch_total' => $total,
+                ],
+            ];
+        }
 
         try {
-            foreach ($this->parsedRecipients as $idx => $recipient) {
-                // Ganti tag variabel dinamis {name} dan {phone}
-                $personalizedText = str_replace(
-                    ['{name}', '{phone}', '{nama}', '{nomor}'],
-                    [$recipient['name'], $recipient['phone'], $recipient['name'], $recipient['phone']],
-                    $this->textBody
-                );
-
-                // Delay bertingkat agar pengiriman pesan tersebar rapi secara asinkron
-                $delaySec = $idx * $staggeredBase;
-
-                $dispatcher->queueOutbound($device, [
-                    'to' => $recipient['phone'],
-                    'type' => $this->messageType,
-                    'text' => $personalizedText ?: null,
-                    'media_url' => $this->mediaUrl ?: null,
-                    'file' => $this->uploadedFile,
-                    'source' => 'broadcast',
-                    'options' => [
-                        'typing' => $this->simulateTyping,
-                        'delay_seconds' => $delaySec,
-                    ],
-                    'metadata' => [
-                        'broadcast' => true,
-                        'recipient_name' => $recipient['name'],
-                        'batch_index' => $idx + 1,
-                        'batch_total' => $total,
-                    ],
-                ]);
-
-                $queuedCount++;
-            }
+            $queuedCount = $dispatcher->queueOutboundBatch($device, $batchItems, $this->uploadedFile);
 
             $estMinutes = ceil(($total * $staggeredBase) / 60);
 
@@ -421,22 +454,8 @@ class BroadcastMessage extends Page
             return [];
         }
 
-        $tenant = Filament::getTenant();
-        $device = Device::query()
-            ->with('waNode')
-            ->where('tenant_id', $tenant?->id)
-            ->find($this->deviceId);
+        $cached = Cache::get("wa_groups_{$this->deviceId}");
 
-        if (! $device || $device->status !== 'connected') {
-            return [];
-        }
-
-        return Cache::remember("wa_groups_{$device->id}", 60, function () use ($device): array {
-            try {
-                return app(WaEngineClient::class)->listGroups($device);
-            } catch (Throwable) {
-                return [];
-            }
-        });
+        return is_array($cached) ? $cached : [];
     }
 }

@@ -14,13 +14,20 @@ class PruneExpiredMediaCommand extends Command
 
     public function handle(): int
     {
-        $days = max(1, (int) config('wagateway.media_retention_days', 7));
+        $days = (int) config('wagateway.media_retention_days', 0);
+        if ($days <= 0) {
+            $this->info('Retensi media diatur permanen (WA_MEDIA_RETENTION_DAYS=0); tidak ada berkas yang dihapus.');
+
+            return self::SUCCESS;
+        }
+
         $cutoff = now()->subDays($days);
 
         $deletedCount = 0;
 
         Message::query()
             ->whereNotNull('media_path')
+            ->where('is_revoked', false)
             ->where('created_at', '<', $cutoff)
             ->chunkById(200, function ($messages) use (&$deletedCount): void {
                 foreach ($messages as $message) {

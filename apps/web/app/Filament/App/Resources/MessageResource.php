@@ -55,11 +55,23 @@ class MessageResource extends Resource
                         TextEntry::make('read_at')->label('Dibaca (Read ✓✓ Biru)')->dateTime('d M Y H:i:s')->placeholder('—'),
                         TextEntry::make('wa_message_id')->label('WhatsApp Server ID')->placeholder('—')->copyable(),
                         TextEntry::make('source')->label('Sumber'),
+                        TextEntry::make('is_revoked')
+                            ->label('Status Hapus')
+                            ->badge()
+                            ->color(fn (bool $state): string => $state ? 'danger' : 'gray')
+                            ->formatStateUsing(fn (bool $state): string => $state ? 'Dihapus pengirim (tetap tersimpan)' : 'Normal'),
+                        TextEntry::make('revoked_at')->label('Waktu Dihapus')->dateTime('d M Y H:i:s')->placeholder('—')->visible(fn (Message $record): bool => (bool) $record->is_revoked),
+                        TextEntry::make('revoked_by')->label('Dihapus Oleh')->placeholder('—')->visible(fn (Message $record): bool => (bool) $record->is_revoked),
                     ]),
 
                     TextEntry::make('body')
                         ->label('Isi Pesan / Caption')
                         ->placeholder('—')
+                        ->columnSpanFull(),
+
+                    TextEntry::make('metadata.original_body')
+                        ->label('Teks Sebelum Diedit')
+                        ->visible(fn (Message $record): bool => is_array($record->metadata) && ! empty($record->metadata['original_body']))
                         ->columnSpanFull(),
 
                     ViewEntry::make('media_preview')
@@ -80,7 +92,8 @@ class MessageResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->poll('4s')
+            ->modifyQueryUsing(fn ($query) => $query->with(['contact:id,name', 'device:id,name']))
+            ->poll('6s')
             ->defaultSort('created_at', 'desc')
             ->columns([
                 TextColumn::make('created_at')
@@ -134,7 +147,8 @@ class MessageResource extends Resource
                         'received' => 'Received (Masuk)',
                         'failed' => 'Failed ✕',
                         default => $state,
-                    }),
+                    })
+                    ->description(fn (Message $record): ?string => $record->is_revoked ? 'Dihapus pengirim (tetap tersimpan)' : null),
             ])
             ->filters([
                 SelectFilter::make('device_id')

@@ -6,6 +6,7 @@ use App\Exceptions\QuotaExceededException;
 use App\Filament\App\Resources\ContactResource;
 use App\Models\Contact;
 use App\Models\Tenant;
+use App\Services\MediaAutoDownloadService;
 use App\Services\PhonebookSyncService;
 use App\Services\QuotaGuardService;
 use Filament\Facades\Filament;
@@ -42,6 +43,7 @@ class CreateContact extends CreateRecord
     {
         if ($this->record instanceof Contact) {
             app(PhonebookSyncService::class)->pushContactToEngine($this->record);
+            app(MediaAutoDownloadService::class)->syncContactConversationsAndDevices($this->record);
         }
     }
 }

@@ -3,11 +3,13 @@
 namespace App\Services;
 
 use App\Models\Conversation;
+use App\Models\Device;
 use App\Models\Message;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use function Illuminate\Support\defer;
 
 class InboxService
 {
@@ -110,14 +112,26 @@ class InboxService
 
     public function markAsRead(Conversation $conversation): void
     {
-        if ($conversation->unread_count > 0) {
-            $conversation->update(['unread_count' => 0]);
+        if ($conversation->unread_count <= 0) {
+            return;
+        }
 
-            // Best-effort read receipt sync back to WhatsApp.
-            $device = $conversation->device;
-            if ($device && $device->status === 'connected') {
+        $conversation->update(['unread_count' => 0]);
+
+        $conversationId = $conversation->id;
+        $deviceId = $conversation->device_id;
+        $phoneNumber = $conversation->phone_number;
+
+        // Defer read receipt sync until after the HTTP response finishes so inbox stays instant.
+        defer(function () use ($conversationId, $deviceId, $phoneNumber): void {
+            try {
+                $device = Device::query()->with('waNode')->find($deviceId);
+                if (! $device || $device->status !== 'connected') {
+                    return;
+                }
+
                 $unreadWaIds = Message::query()
-                    ->where('conversation_id', $conversation->id)
+                    ->where('conversation_id', $conversationId)
                     ->where('direction', 'inbound')
                     ->whereNotNull('wa_message_id')
                     ->orderByDesc('created_at')
@@ -128,14 +142,12 @@ class InboxService
                     ->all();
 
                 if ($unreadWaIds !== []) {
-                    try {
-                        app(WaEngineClient::class)->markRead($device, $conversation->phone_number, $unreadWaIds);
-                    } catch (\Throwable) {
-                        // Ignore receipt sync failures so inbox selection remains snappy.
-                    }
+                    app(WaEngineClient::class)->markRead($device, $phoneNumber, $unreadWaIds, null, 2);
                 }
+            } catch (\Throwable) {
+                // Ignore receipt sync failures so inbox selection remains snappy.
             }
-        }
+        });
     }
 
     public function react(Message $message, string $emoji): void
@@ -251,6 +263,7 @@ class InboxService
         if (! $device) {
             throw new InvalidArgumentException('Perangkat WhatsApp untuk percakapan ini tidak ditemukan.');
         }
+        $device->loadMissing('waNode');
         if ($device->status !== 'connected') {
             throw new InvalidArgumentException('Perangkat WhatsApp harus dalam status terhubung untuk sync pesan.');
         }

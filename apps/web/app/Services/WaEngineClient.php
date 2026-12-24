@@ -17,6 +17,7 @@ class WaEngineClient
                 'X-Node-Secret' => (string) $node->secret_key,
                 'Accept' => 'application/json',
             ])
+            ->connectTimeout(min(3, $timeoutSec))
             ->timeout($timeoutSec);
     }
 
@@ -174,10 +175,15 @@ class WaEngineClient
         return $resp->json('data') ?? [];
     }
 
-    public function markRead(Device $device, string $to, array $messageIds, ?string $sender = null): void
-    {
+    public function markRead(
+        Device $device,
+        string $to,
+        array $messageIds,
+        ?string $sender = null,
+        int $timeoutSec = 20,
+    ): void {
         $node = $this->resolveNode($device);
-        $resp = $this->requestForNode($node, 20)->post("/sessions/{$device->id}/messages/read", [
+        $resp = $this->requestForNode($node, $timeoutSec)->post("/sessions/{$device->id}/messages/read", [
             'to' => $to,
             'message_ids' => array_values($messageIds),
             'sender' => (string) ($sender ?? ''),
@@ -188,10 +194,10 @@ class WaEngineClient
         }
     }
 
-    public function listGroups(Device $device): array
+    public function listGroups(Device $device, int $timeoutSec = 25): array
     {
         $node = $this->resolveNode($device);
-        $resp = $this->requestForNode($node, 25)->get("/sessions/{$device->id}/groups");
+        $resp = $this->requestForNode($node, $timeoutSec)->get("/sessions/{$device->id}/groups");
 
         if (! $resp->successful()) {
             throw new RuntimeException($resp->json('error') ?? 'Gagal mengambil daftar grup WhatsApp.');
@@ -354,6 +360,20 @@ class WaEngineClient
 
         if (! $resp->successful()) {
             throw new RuntimeException($resp->json('error') ?? 'Gagal menyimpan kontak ke engine WhatsApp.');
+        }
+
+        return $resp->json('data') ?? [];
+    }
+
+    public function syncAutoDownloadTargets(Device $device, array $chats, int $timeoutSec = 8): array
+    {
+        $node = $this->resolveNode($device);
+        $resp = $this->requestForNode($node, $timeoutSec)->put("/sessions/{$device->id}/auto-download", [
+            'chats' => array_values($chats),
+        ]);
+
+        if (! $resp->successful()) {
+            throw new RuntimeException($resp->json('error') ?? 'Gagal menyinkronkan daftar auto-download media.');
         }
 
         return $resp->json('data') ?? [];

@@ -145,4 +145,173 @@ class MessageDispatcher
             throw $e;
         }
     }
+
+    /**
+     * Queue a batch of outbound messages (e.g. broadcast) while reserving quota once,
+     * storing any uploaded attachment once, and preloading contacts/conversations in bulk.
+     *
+     * @param array<int, array{
+     *   to: string,
+     *   type?: string,
+     *   text?: string|null,
+     *   media_url?: string|null,
+     *   filename?: string|null,
+     *   source?: string,
+     *   campaign_id?: string|null,
+     *   user_id?: int|null,
+     *   options?: array<string, mixed>,
+     *   metadata?: array<string, mixed>|null
+     * }> $items
+     */
+    public function queueOutboundBatch(Device $device, array $items, ?UploadedFile $sharedFile = null): int
+    {
+        if ($items === []) {
+            return 0;
+        }
+
+        $prepared = [];
+        $phones = [];
+        foreach ($items as $input) {
+            $rawTo = trim((string) ($input['to'] ?? ''));
+            if (str_ends_with($rawTo, '@g.us')) {
+                $recipient = $rawTo;
+            } else {
+                $recipient = PhoneNormalizer::normalize($rawTo);
+                if ($recipient === null) {
+                    throw new InvalidArgumentException('Nomor tujuan tidak valid. Gunakan nomor pribadi (contoh: 081234567890 atau 6281234567890) atau JID grup (@g.us).');
+                }
+            }
+
+            $input['recipient'] = $recipient;
+            $prepared[] = $input;
+            $phones[$recipient] = $recipient;
+        }
+
+        $tenant = $device->tenant;
+        $total = count($prepared);
+        $quotaReserved = $this->quotaGuard->reserveOutboundBatch($tenant, $total);
+        $createdCount = 0;
+
+        try {
+            $mediaDisk = null;
+            $mediaPath = null;
+            $mediaMime = null;
+            $sharedFilename = null;
+
+            if ($sharedFile instanceof UploadedFile) {
+                $mediaDisk = 'local';
+                $mediaPath = $sharedFile->store('wa-outbound/' . now()->format('Y-m-d'), $mediaDisk);
+                $mediaMime = $sharedFile->getMimeType();
+                $sharedFilename = $sharedFile->getClientOriginalName();
+            }
+
+            $phoneList = array_values($phones);
+            $contactsByPhone = Contact::query()
+                ->where('tenant_id', $tenant->id)
+                ->whereIn('phone_number', $phoneList)
+                ->pluck('id', 'phone_number');
+
+            $conversationsByPhone = Conversation::query()
+                ->where('tenant_id', $tenant->id)
+                ->where('device_id', $device->id)
+                ->whereIn('phone_number', $phoneList)
+                ->get()
+                ->keyBy('phone_number');
+
+            $now = now();
+
+            foreach ($prepared as $input) {
+                $recipient = $input['recipient'];
+                $mediaUrl = $input['media_url'] ?? null;
+                $mediaFilename = $input['filename'] ?? $sharedFilename;
+                $contactId = $contactsByPhone->get($recipient);
+
+                $type = strtolower((string) ($input['type'] ?? ''));
+                if ($type === '') {
+                    $type = ($mediaPath !== null || ! empty($mediaUrl)) ? 'document' : 'text';
+                }
+
+                $preview = Str::limit(
+                    (string) (($input['text'] ?? '') !== '' ? $input['text'] : ($mediaFilename ? '[Lampiran] ' . $mediaFilename : '[Media]')),
+                    240,
+                );
+
+                $conversation = $conversationsByPhone->get($recipient);
+                if (! $conversation) {
+                    $conversation = Conversation::query()->firstOrCreate(
+                        [
+                            'tenant_id' => $tenant->id,
+                            'device_id' => $device->id,
+                            'phone_number' => $recipient,
+                        ],
+                        [
+                            'is_group' => str_ends_with($recipient, '@g.us'),
+                            'contact_id' => $contactId,
+                            'status' => 'open',
+                            'unread_count' => 0,
+                            'last_message_preview' => $preview,
+                            'last_message_direction' => 'outbound',
+                            'last_message_at' => $now,
+                        ],
+                    );
+                    $conversationsByPhone->put($recipient, $conversation);
+                } else {
+                    $conversation->update([
+                        'last_message_preview' => $preview,
+                        'last_message_direction' => 'outbound',
+                        'last_message_at' => $now,
+                    ]);
+                }
+
+                $options = $input['options'] ?? [];
+                $message = Message::query()->create([
+                    'tenant_id' => $tenant->id,
+                    'device_id' => $device->id,
+                    'contact_id' => $contactId,
+                    'campaign_id' => $input['campaign_id'] ?? null,
+                    'conversation_id' => $conversation->id,
+                    'user_id' => $input['user_id'] ?? null,
+                    'direction' => 'outbound',
+                    'phone_number' => $recipient,
+                    'type' => $type,
+                    'body' => $input['text'] ?? null,
+                    'media_disk' => $mediaDisk,
+                    'media_path' => $mediaPath,
+                    'media_url' => $mediaUrl,
+                    'media_filename' => $mediaFilename,
+                    'media_mime' => $mediaMime,
+                    'status' => 'queued',
+                    'source' => $input['source'] ?? 'broadcast',
+                    'metadata' => $input['metadata'] ?? null,
+                    'quota_reserved' => $quotaReserved,
+                    'queued_at' => $now,
+                ]);
+
+                $createdCount++;
+
+                $delaySeconds = isset($options['delay_seconds']) ? max(0, min(3600, (int) $options['delay_seconds'])) : 0;
+                $typingOverride = array_key_exists('typing', $options) ? (bool) $options['typing'] : null;
+
+                $pendingDispatch = SendWhatsAppMessageJob::dispatch($message->id, $typingOverride)
+                    ->onQueue('wa-outbound');
+
+                if ($delaySeconds > 0) {
+                    $pendingDispatch->delay($now->copy()->addSeconds($delaySeconds));
+                }
+            }
+
+            return $createdCount;
+        } catch (\Throwable $e) {
+            if ($quotaReserved) {
+                $uncreated = $total - $createdCount;
+                if ($uncreated > 0) {
+                    $sub = $tenant->subscription()->first();
+                    if ($sub && $sub->messages_used > 0) {
+                        $sub->decrement('messages_used', min($uncreated, (int) $sub->messages_used));
+                    }
+                }
+            }
+            throw $e;
+        }
+    }
 }

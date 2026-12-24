@@ -35,6 +35,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("[wa-engine] failed to initialize session manager: %v", err)
 	}
+	manager.SetAutoDownloadMaxBytes(cfg.AutoDownloadMaxBytes)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

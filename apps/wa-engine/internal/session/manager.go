@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -16,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -178,18 +180,21 @@ type ManagedSession struct {
 }
 
 type Manager struct {
-	mu            sync.RWMutex
-	sessionsDir   string
-	mediaDir      string
-	logLevel      string
-	maxMediaBytes int64
-	notifier      *webhook.Notifier
-	sessions      map[string]*ManagedSession
-	httpClient    *http.Client
-	groupCacheMu  sync.RWMutex
-	groupCache    map[string]cachedGroupName
-	avatarCacheMu sync.RWMutex
-	avatarCache   map[string]cachedAvatar
+	mu             sync.RWMutex
+	sessionsDir    string
+	mediaDir       string
+	logLevel       string
+	maxMediaBytes  int64
+	autoDLMaxBytes int64
+	notifier       *webhook.Notifier
+	sessions       map[string]*ManagedSession
+	httpClient     *http.Client
+	groupCacheMu   sync.RWMutex
+	groupCache     map[string]cachedGroupName
+	avatarCacheMu  sync.RWMutex
+	avatarCache    map[string]cachedAvatar
+	autoDLMu       sync.RWMutex
+	autoDL         map[string]map[string]struct{}
 }
 
 func NewManager(sessionsDir, mediaDir, logLevel string, maxMediaBytes int64, notifier *webhook.Notifier) (*Manager, error) {
@@ -203,19 +208,32 @@ func NewManager(sessionsDir, mediaDir, logLevel string, maxMediaBytes int64, not
 		return nil, fmt.Errorf("create media dir: %w", err)
 	}
 
-	return &Manager{
-		sessionsDir:   sessionsDir,
-		mediaDir:      mediaDir,
-		logLevel:      logLevel,
-		maxMediaBytes: maxMediaBytes,
-		notifier:      notifier,
-		sessions:      make(map[string]*ManagedSession),
-		groupCache:    make(map[string]cachedGroupName),
-		avatarCache:   make(map[string]cachedAvatar),
+	m := &Manager{
+		sessionsDir:    sessionsDir,
+		mediaDir:       mediaDir,
+		logLevel:       logLevel,
+		maxMediaBytes:  maxMediaBytes,
+		autoDLMaxBytes: 500 * 1024 * 1024,
+		notifier:       notifier,
+		sessions:       make(map[string]*ManagedSession),
+		groupCache:     make(map[string]cachedGroupName),
+		avatarCache:    make(map[string]cachedAvatar),
+		autoDL:         make(map[string]map[string]struct{}),
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
-	}, nil
+	}
+	m.loadAllAutoDownloadRules()
+
+	return m, nil
+}
+
+func (m *Manager) SetAutoDownloadMaxBytes(maxBytes int64) {
+	m.autoDLMu.Lock()
+	defer m.autoDLMu.Unlock()
+	if maxBytes >= 0 {
+		m.autoDLMaxBytes = maxBytes
+	}
 }
 
 // AutoReconnectExisting scans SESSIONS_DIR on startup and restores previously linked WhatsApp sessions.
@@ -1138,6 +1156,256 @@ func (m *Manager) ResolveMediaFile(deviceID, mediaID string) (string, error) {
 	return absFile, nil
 }
 
+func (m *Manager) autoDownloadRulePath(deviceID string) string {
+	return filepath.Join(m.sessionsDir, deviceID+".autodownload.json")
+}
+
+func (m *Manager) loadAllAutoDownloadRules() {
+	entries, err := os.ReadDir(m.sessionsDir)
+	if err != nil {
+		return
+	}
+	const suffix = ".autodownload.json"
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), suffix) {
+			continue
+		}
+		deviceID := strings.TrimSuffix(entry.Name(), suffix)
+		if !isSafeID(deviceID) {
+			continue
+		}
+		raw, readErr := os.ReadFile(filepath.Join(m.sessionsDir, entry.Name()))
+		if readErr != nil {
+			continue
+		}
+		var list []string
+		if json.Unmarshal(raw, &list) != nil {
+			continue
+		}
+		set := make(map[string]struct{}, len(list))
+		for _, item := range list {
+			if norm := normalizeAutoDownloadTarget(item); norm != "" {
+				set[norm] = struct{}{}
+			}
+		}
+		m.autoDLMu.Lock()
+		m.autoDL[deviceID] = set
+		m.autoDLMu.Unlock()
+	}
+}
+
+func normalizeAutoDownloadTarget(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if strings.HasSuffix(strings.ToLower(trimmed), "@g.us") {
+		return strings.ToLower(trimmed)
+	}
+	return normalizePhone(trimmed)
+}
+
+func (m *Manager) GetAutoDownloadTargets(deviceID string) ([]string, error) {
+	if !isSafeID(deviceID) {
+		return nil, errors.New("invalid device id")
+	}
+	m.autoDLMu.RLock()
+	set := m.autoDL[deviceID]
+	out := make([]string, 0, len(set))
+	for target := range set {
+		out = append(out, target)
+	}
+	m.autoDLMu.RUnlock()
+	sort.Strings(out)
+	return out, nil
+}
+
+func (m *Manager) SetAutoDownloadTargets(deviceID string, targets []string) ([]string, error) {
+	if !isSafeID(deviceID) {
+		return nil, errors.New("invalid device id")
+	}
+
+	set := make(map[string]struct{}, len(targets))
+	out := make([]string, 0, len(targets))
+	for _, raw := range targets {
+		norm := normalizeAutoDownloadTarget(raw)
+		if norm == "" {
+			continue
+		}
+		if _, exists := set[norm]; !exists {
+			set[norm] = struct{}{}
+			out = append(out, norm)
+		}
+	}
+	sort.Strings(out)
+
+	encoded, err := json.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("encode auto-download targets: %w", err)
+	}
+	rulePath := m.autoDownloadRulePath(deviceID)
+	tmpPath := rulePath + ".tmp"
+	if err := os.WriteFile(tmpPath, encoded, 0600); err != nil {
+		return nil, fmt.Errorf("write auto-download rules: %w", err)
+	}
+	if err := os.Rename(tmpPath, rulePath); err != nil {
+		_ = os.Remove(tmpPath)
+		return nil, fmt.Errorf("persist auto-download rules: %w", err)
+	}
+
+	m.autoDLMu.Lock()
+	m.autoDL[deviceID] = set
+	m.autoDLMu.Unlock()
+
+	return out, nil
+}
+
+func (m *Manager) isAutoDownloadTarget(deviceID string, candidates ...string) bool {
+	m.autoDLMu.RLock()
+	set := m.autoDL[deviceID]
+	if len(set) == 0 {
+		m.autoDLMu.RUnlock()
+		return false
+	}
+	for _, raw := range candidates {
+		norm := normalizeAutoDownloadTarget(raw)
+		if norm == "" {
+			continue
+		}
+		if _, ok := set[norm]; ok {
+			m.autoDLMu.RUnlock()
+			return true
+		}
+	}
+	m.autoDLMu.RUnlock()
+	return false
+}
+
+func (m *Manager) saveInboundMedia(
+	sess *ManagedSession,
+	msgID, msgType, mimeType, fileName string,
+	downloadable whatsmeow.DownloadableMessage,
+	allowLarge bool,
+) (mediaBase64, mediaID string, mediaSize int64, outMime, outFileName string) {
+	outMime = mimeType
+	outFileName = fileName
+	if downloadable == nil {
+		return "", "", 0, outMime, outFileName
+	}
+
+	safeMsgID := strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' {
+			return r
+		}
+		return '_'
+	}, msgID)
+
+	if allowLarge {
+		m.autoDLMu.RLock()
+		limit := m.autoDLMaxBytes
+		m.autoDLMu.RUnlock()
+
+		tmpFile, err := os.CreateTemp(m.mediaDir, sess.deviceID+"_dl_*.tmp")
+		if err != nil {
+			log.Printf("[session] create temp media file failed for %s: %v", sess.deviceID, err)
+			return "", "", 0, outMime, outFileName
+		}
+		tmpPath := tmpFile.Name()
+
+		dlCtx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		dlErr := sess.client.DownloadToFile(dlCtx, downloadable, tmpFile)
+		cancel()
+		if dlErr != nil {
+			_ = tmpFile.Close()
+			_ = os.Remove(tmpPath)
+			log.Printf("[session] auto-download %s failed for %s: %v", msgType, sess.deviceID, dlErr)
+			return "", "", 0, outMime, outFileName
+		}
+
+		info, statErr := tmpFile.Stat()
+		if statErr != nil || info.Size() <= 0 {
+			_ = tmpFile.Close()
+			_ = os.Remove(tmpPath)
+			return "", "", 0, outMime, outFileName
+		}
+		mediaSize = info.Size()
+		if limit > 0 && mediaSize > limit {
+			_ = tmpFile.Close()
+			_ = os.Remove(tmpPath)
+			log.Printf("[session] auto-download %s exceeded limit (%d > %d) for %s", msgType, mediaSize, limit, sess.deviceID)
+			return "", "", 0, outMime, outFileName
+		}
+
+		if outMime == "" {
+			if _, seekErr := tmpFile.Seek(0, io.SeekStart); seekErr == nil {
+				head := make([]byte, 512)
+				n, _ := tmpFile.Read(head)
+				if n > 0 {
+					outMime = http.DetectContentType(head[:n])
+				}
+			}
+		}
+		if outFileName == "" {
+			outFileName = defaultFilename(outMime)
+		}
+		_ = tmpFile.Close()
+
+		if mediaSize <= 5*1024*1024 {
+			data, readErr := os.ReadFile(tmpPath)
+			_ = os.Remove(tmpPath)
+			if readErr == nil {
+				mediaBase64 = base64.StdEncoding.EncodeToString(data)
+			}
+			return mediaBase64, "", mediaSize, outMime, outFileName
+		}
+
+		ext := filepath.Ext(outFileName)
+		if ext == "" {
+			ext = ".bin"
+		}
+		storedName := fmt.Sprintf("%s_%s%s", sess.deviceID, safeMsgID, ext)
+		if renameErr := os.Rename(tmpPath, filepath.Join(m.mediaDir, storedName)); renameErr != nil {
+			_ = os.Remove(tmpPath)
+			log.Printf("[session] finalize auto-download media %s failed: %v", storedName, renameErr)
+			return "", "", 0, outMime, outFileName
+		}
+		return "", storedName, mediaSize, outMime, outFileName
+	}
+
+	dlCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	data, dlErr := sess.client.Download(dlCtx, downloadable)
+	cancel()
+	if dlErr != nil {
+		log.Printf("[session] download %s failed for %s: %v", msgType, sess.deviceID, dlErr)
+		return "", "", 0, outMime, outFileName
+	}
+	if int64(len(data)) <= 0 || int64(len(data)) > m.maxMediaBytes {
+		return "", "", 0, outMime, outFileName
+	}
+
+	mediaSize = int64(len(data))
+	if outMime == "" {
+		outMime = http.DetectContentType(data)
+	}
+	if outFileName == "" {
+		outFileName = defaultFilename(outMime)
+	}
+	if mediaSize <= 5*1024*1024 {
+		return base64.StdEncoding.EncodeToString(data), "", mediaSize, outMime, outFileName
+	}
+
+	ext := filepath.Ext(outFileName)
+	if ext == "" {
+		ext = ".bin"
+	}
+	storedName := fmt.Sprintf("%s_%s%s", sess.deviceID, safeMsgID, ext)
+	if writeErr := os.WriteFile(filepath.Join(m.mediaDir, storedName), data, 0600); writeErr != nil {
+		log.Printf("[session] save large media %s failed: %v", storedName, writeErr)
+		return "", "", 0, outMime, outFileName
+	}
+	return "", storedName, mediaSize, outMime, outFileName
+}
+
 func parseGroupJID(raw string) (types.JID, error) {
 	trimmed := strings.TrimSpace(raw)
 	parsed, err := types.ParseJID(trimmed)
@@ -1731,46 +1999,6 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 			return
 		}
 
-		var mediaBase64 string
-		var mediaID string
-		var mediaSize int64
-		if downloadable != nil {
-			dlCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			data, dlErr := sess.client.Download(dlCtx, downloadable)
-			cancel()
-			if dlErr != nil {
-				log.Printf("[session] download %s failed for %s: %v", msgType, sess.deviceID, dlErr)
-			} else if int64(len(data)) > 0 && int64(len(data)) <= m.maxMediaBytes {
-				mediaSize = int64(len(data))
-				if mimeType == "" {
-					mimeType = http.DetectContentType(data)
-				}
-				if fileName == "" {
-					fileName = defaultFilename(mimeType)
-				}
-				if mediaSize <= 5*1024*1024 {
-					mediaBase64 = base64.StdEncoding.EncodeToString(data)
-				} else {
-					ext := filepath.Ext(fileName)
-					if ext == "" {
-						ext = ".bin"
-					}
-					safeMsgID := strings.Map(func(r rune) rune {
-						if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' {
-							return r
-						}
-						return '_'
-					}, string(evt.Info.ID))
-					storedName := fmt.Sprintf("%s_%s%s", sess.deviceID, safeMsgID, ext)
-					if writeErr := os.WriteFile(filepath.Join(m.mediaDir, storedName), data, 0600); writeErr == nil {
-						mediaID = storedName
-					} else {
-						log.Printf("[session] save large media %s failed: %v", storedName, writeErr)
-					}
-				}
-			}
-		}
-
 		chatUser := m.resolvePhoneFromJID(sess.client, rawChatJID, evt.Info.RecipientAlt)
 
 		fromValue := senderPhone
@@ -1783,6 +2011,17 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 			fromValue = rawChatJID.String()
 			groupName = m.getCachedGroupName(sess.client, rawChatJID)
 		}
+
+		autoDL := m.isAutoDownloadTarget(sess.deviceID, fromValue, rawChatJID.String(), senderPhone, chatUser)
+		mediaBase64, mediaID, mediaSize, mimeType, fileName := m.saveInboundMedia(
+			sess,
+			string(evt.Info.ID),
+			msgType,
+			mimeType,
+			fileName,
+			downloadable,
+			autoDL,
+		)
 
 		quotedMessageID, quotedSender, quotedText := extractQuotedInfo(innerMsg)
 		savedName := ""
@@ -2151,7 +2390,7 @@ func (m *Manager) processHistorySync(sess *ManagedSession, evt *events.HistorySy
 			wMsg := hMsg.GetMessage()
 			key := wMsg.GetKey()
 			inner := unwrapMessage(wMsg.GetMessage())
-			msgType, textBody, mimeType, fileName, _ := extractInboundContent(inner)
+			msgType, textBody, mimeType, fileName, downloadable := extractInboundContent(inner)
 			if msgType == "" || msgType == "reaction" {
 				continue
 			}
@@ -2166,6 +2405,20 @@ func (m *Manager) processHistorySync(sess *ManagedSession, evt *events.HistorySy
 					senderPhone = m.resolvePhoneFromJID(sess.client, pJID, types.EmptyJID)
 					savedName = m.lookupSavedContactName(context.Background(), sess.client, pJID)
 				}
+			}
+			var mediaBase64 string
+			var mediaID string
+			var mediaSize int64
+			if downloadable != nil && m.isAutoDownloadTarget(sess.deviceID, convKey, rawID, senderPhone) {
+				mediaBase64, mediaID, mediaSize, mimeType, fileName = m.saveInboundMedia(
+					sess,
+					key.GetID(),
+					msgType,
+					mimeType,
+					fileName,
+					downloadable,
+					true,
+				)
 			}
 			quotedMessageID, quotedSender, quotedText := extractQuotedInfo(inner)
 			ts := int64(wMsg.GetMessageTimestamp())
@@ -2187,6 +2440,13 @@ func (m *Manager) processHistorySync(sess *ManagedSession, evt *events.HistorySy
 				"filename":      fileName,
 				"received_at":   ts,
 				"is_history":    true,
+			}
+			if mediaBase64 != "" {
+				payload["media_base64"] = mediaBase64
+			}
+			if mediaID != "" {
+				payload["media_id"] = mediaID
+				payload["media_size"] = mediaSize
 			}
 			if savedName != "" {
 				payload["saved_name"] = savedName

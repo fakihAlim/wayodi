@@ -1,5 +1,5 @@
 <x-filament-panels::page>
-    <div class="gw-page">
+    <div class="gw-page" wire:init="loadGroups">
         <p class="gw-subtitle">
             Kirim pesan langsung ke satu nomor atau grup WhatsApp melalui antrean anti-ban dengan pantauan status real-time.
         </p>
@@ -48,7 +48,20 @@
                     </div>
 
                     <div class="gw-field">
-                        <label class="gw-label">Atau Pilih Cepat dari Kontak / Grup</label>
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
+                            <label class="gw-label">Atau Pilih Cepat dari Kontak / Grup</label>
+                            <button
+                                type="button"
+                                wire:click="loadGroups(true)"
+                                wire:loading.attr="disabled"
+                                wire:target="loadGroups"
+                                class="gw-tag"
+                                style="cursor: pointer;"
+                            >
+                                <span wire:loading.remove wire:target="loadGroups">↻ Muat Grup</span>
+                                <span wire:loading wire:target="loadGroups">Memuat...</span>
+                            </button>
+                        </div>
                         <select class="gw-select" wire:change="selectContactPhone($event.target.value); $event.target.value = '';">
                             <option value="">-- Pilih Kontak atau Grup Aktif --</option>
                             @if (! empty($this->groups))

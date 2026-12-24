@@ -17,7 +17,7 @@ return [
     */
     'default_country_code' => env('WA_DEFAULT_COUNTRY_CODE', '62'),
     'display_timezone' => env('WA_DISPLAY_TIMEZONE', 'Asia/Jakarta'),
-    'media_retention_days' => (int) env('WA_MEDIA_RETENTION_DAYS', 7),
+    'media_retention_days' => (int) env('WA_MEDIA_RETENTION_DAYS', 0), // 0 = simpan permanen
     'max_upload_kb' => (int) env('WA_MAX_UPLOAD_KB', 16384), // 16 MB
 
     /*

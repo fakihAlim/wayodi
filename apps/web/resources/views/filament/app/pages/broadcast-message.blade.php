@@ -13,7 +13,7 @@
         $csvTemplate = "data:text/csv;charset=utf-8," . rawurlencode("phone,name\n6281234567890,Budi\n6281987654321,Siti\n");
     @endphp
 
-    <div class="gw-page">
+    <div class="gw-page" wire:init="loadGroups">
         <p class="gw-subtitle">
             Kirim pesan terpersonalisasi ke banyak penerima secara bertahap dengan jeda anti-ban.
         </p>
@@ -92,7 +92,20 @@
 
                     @if (! empty($this->groups))
                         <div class="gw-field">
-                            <label class="gw-label">Tambah Cepat Grup WhatsApp Aktif (Opsional)</label>
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
+                                <label class="gw-label">Tambah Cepat Grup WhatsApp Aktif (Opsional)</label>
+                                <button
+                                    type="button"
+                                    wire:click="loadGroups(true)"
+                                    wire:loading.attr="disabled"
+                                    wire:target="loadGroups"
+                                    class="gw-tag"
+                                    style="cursor: pointer;"
+                                >
+                                    <span wire:loading.remove wire:target="loadGroups">↻ Muat ulang</span>
+                                    <span wire:loading wire:target="loadGroups">Memuat...</span>
+                                </button>
+                            </div>
                             <select class="gw-select" wire:change="addGroupRecipient($event.target.value); $event.target.value = '';">
                                 <option value="">-- Pilih Grup untuk Ditambahkan ke Daftar Tujuan --</option>
                                 @foreach ($this->groups as $g)
