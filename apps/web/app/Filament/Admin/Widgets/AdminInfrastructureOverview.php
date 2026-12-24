@@ -6,6 +6,7 @@ use App\Models\Device;
 use App\Models\Message;
 use App\Models\Tenant;
 use App\Models\WaNode;
+use App\Services\HealthAlertService;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 
@@ -28,6 +29,9 @@ class AdminInfrastructureOverview extends StatsOverviewWidget
             ->where('created_at', '>=', now()->startOfDay())
             ->count();
 
+        $disk = app(HealthAlertService::class)->getDiskStats();
+        $diskThreshold = (int) config('wagateway.disk_alert_percent', 80);
+
         return [
             Stat::make('WA Engine Nodes', "{$onlineNodes} / {$totalNodes} Online")
                 ->description(sprintf('Total alokasi memori Go: %.1f MB', $totalRamMb))
@@ -44,6 +48,10 @@ class AdminInfrastructureOverview extends StatsOverviewWidget
             Stat::make('Trafik Pesan Hari Ini', number_format($messagesToday, 0, ',', '.'))
                 ->description('Inbound + Outbound seluruh sistem')
                 ->color('success'),
+
+            Stat::make('Pemakaian Disk Media', $disk['total_gb'] > 0 ? "{$disk['used_percent']}%" : 'N/A')
+                ->description($disk['total_gb'] > 0 ? "{$disk['used_gb']} / {$disk['total_gb']} GB (sisa {$disk['free_gb']} GB)" : 'Tidak terbaca')
+                ->color($disk['used_percent'] >= $diskThreshold ? 'danger' : ($disk['used_percent'] >= ($diskThreshold - 15) ? 'warning' : 'success')),
         ];
     }
 }

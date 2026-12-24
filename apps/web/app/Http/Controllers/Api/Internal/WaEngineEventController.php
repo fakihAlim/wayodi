@@ -9,6 +9,7 @@ use App\Models\Conversation;
 use App\Models\Device;
 use App\Models\Message;
 use App\Models\WaNode;
+use App\Services\AutoReplyService;
 use App\Services\ChatwootService;
 use App\Services\MediaAutoDownloadService;
 use App\Services\PhoneNormalizer;
@@ -248,9 +249,18 @@ class WaEngineEventController extends Controller
         if (! isset($meta['original_body'])) {
             $meta['original_body'] = $message->body;
         }
+        $history = is_array($meta['edit_history'] ?? null) ? $meta['edit_history'] : [];
+        if ($message->body !== null && $message->body !== '' && $message->body !== $newText) {
+            $history[] = [
+                'body' => $message->body,
+                'replaced_at' => $meta['edited_at'],
+            ];
+            $meta['edit_history'] = array_slice($history, -20);
+        }
 
         $message->update([
             'body' => $newText,
+            'is_edited' => true,
             'metadata' => $meta,
         ]);
     }
@@ -312,6 +322,10 @@ class WaEngineEventController extends Controller
                     if (! empty($data['media_id'])) {
                         $existingMeta['media_node_id'] = (string) $data['media_id'];
                         $existingMeta['media_size'] = isset($data['media_size']) ? (int) $data['media_size'] : null;
+                        unset($existingMeta['media_download_error']);
+                        $updates['metadata'] = $existingMeta;
+                    } elseif (! empty($data['media_download_error'])) {
+                        $existingMeta['media_download_error'] = Str::limit((string) $data['media_download_error'], 240);
                         $updates['metadata'] = $existingMeta;
                     }
                     if ($updates !== []) {
@@ -431,6 +445,9 @@ class WaEngineEventController extends Controller
             $inboundMeta['media_node_id'] = (string) $data['media_id'];
             $inboundMeta['media_size'] = isset($data['media_size']) ? (int) $data['media_size'] : null;
         }
+        if (! empty($data['media_download_error'])) {
+            $inboundMeta['media_download_error'] = Str::limit((string) $data['media_download_error'], 240);
+        }
         $inboundMeta = $inboundMeta !== [] ? $inboundMeta : null;
 
         $pendingRevoke = $waMessageId !== '' ? Cache::pull("pending_revoke:{$device->id}:{$waMessageId}") : null;
@@ -464,6 +481,10 @@ class WaEngineEventController extends Controller
 
         if (! $isHistory) {
             app(ChatwootService::class)->mirrorMessage($device, $message, $conversationName);
+        }
+
+        if (! $isFromMe && ! $isHistory && $msgType === 'text' && ! empty($data['text'])) {
+            app(AutoReplyService::class)->handleInboundText($device, $conversationKey, (string) $data['text'], $contact);
         }
 
         if (! $isFromMe && ! $isHistory && $device->wantsWebhookEvent('message.received')) {

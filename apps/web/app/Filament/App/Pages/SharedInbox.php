@@ -5,6 +5,7 @@ namespace App\Filament\App\Pages;
 use App\Models\Conversation;
 use App\Models\Device;
 use App\Models\Message;
+use App\Models\QuickReply;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\InboxService;
@@ -35,13 +36,25 @@ class SharedInbox extends Page
 
     protected string $view = 'filament.app.pages.shared-inbox';
 
-    public string $filter = 'all'; // all, mine, unassigned, open, resolved
+    public string $filter = 'all'; // all, mine, unassigned, groups, pinned, archived, open, resolved
+
+    public string $deviceFilter = '';
+
+    public string $labelFilter = '';
 
     public string $search = '';
 
     public string $threadSearch = '';
 
     public bool $mediaOnly = false;
+
+    public string $mediaTypeFilter = 'all'; // all, image, video, audio, document
+
+    public bool $revokedOrEditedOnly = false;
+
+    public bool $internalNoteMode = false;
+
+    public string $newLabel = '';
 
     public bool $showExtraComposer = false;
 
@@ -133,6 +146,10 @@ class SharedInbox extends Page
         $this->selectedConversationId = $conversation->id;
         $this->threadSearch = '';
         $this->mediaOnly = false;
+        $this->mediaTypeFilter = 'all';
+        $this->revokedOrEditedOnly = false;
+        $this->internalNoteMode = false;
+        $this->newLabel = '';
         $this->messageLimit = 60;
         $this->cancelReply();
         $this->cancelEdit();
@@ -255,6 +272,96 @@ class SharedInbox extends Page
                 ->danger()
                 ->send();
         }
+    }
+
+    public function togglePin(): void
+    {
+        $conversation = $this->selectedConversation;
+        if (! $conversation) {
+            return;
+        }
+        $next = ! (bool) $conversation->is_pinned;
+        $conversation->update(['is_pinned' => $next]);
+        Notification::make()->title($next ? 'Chat disematkan (Pin)' : 'Pin chat dilepas')->success()->send();
+    }
+
+    public function toggleArchive(): void
+    {
+        $conversation = $this->selectedConversation;
+        if (! $conversation) {
+            return;
+        }
+        $next = ! (bool) $conversation->is_archived;
+        $conversation->update(['is_archived' => $next]);
+        Notification::make()->title($next ? 'Chat diarsipkan' : 'Chat dikeluarkan dari arsip')->success()->send();
+    }
+
+    public function toggleMute(): void
+    {
+        $conversation = $this->selectedConversation;
+        if (! $conversation) {
+            return;
+        }
+        $next = ! (bool) $conversation->is_muted;
+        $conversation->update(['is_muted' => $next]);
+        Notification::make()->title($next ? 'Notifikasi chat dibisukan' : 'Notifikasi chat aktif kembali')->success()->send();
+    }
+
+    public function markUnread(InboxService $inboxService): void
+    {
+        $conversation = $this->selectedConversation;
+        if (! $conversation) {
+            return;
+        }
+        $inboxService->markAsUnread($conversation);
+        Notification::make()->title('Chat ditandai belum dibaca')->info()->send();
+    }
+
+    public function addLabel(): void
+    {
+        $conversation = $this->selectedConversation;
+        $tag = trim($this->newLabel);
+        if (! $conversation || $tag === '') {
+            return;
+        }
+        $labels = is_array($conversation->labels) ? $conversation->labels : [];
+        if (! in_array($tag, $labels, true)) {
+            $labels[] = mb_substr($tag, 0, 28);
+            $conversation->update(['labels' => array_values($labels)]);
+        }
+        $this->newLabel = '';
+    }
+
+    public function removeLabel(string $label): void
+    {
+        $conversation = $this->selectedConversation;
+        if (! $conversation) {
+            return;
+        }
+        $labels = is_array($conversation->labels) ? $conversation->labels : [];
+        $filtered = array_values(array_filter($labels, static fn ($l): bool => (string) $l !== $label));
+        $conversation->update(['labels' => $filtered !== [] ? $filtered : null]);
+    }
+
+    public function applyQuickReply(string $quickReplyId): void
+    {
+        if ($quickReplyId === '') {
+            return;
+        }
+        $tenant = $this->getTenant();
+        if (! $tenant) {
+            return;
+        }
+        $tpl = QuickReply::query()
+            ->where('tenant_id', $tenant->id)
+            ->find((int) $quickReplyId);
+        if (! $tpl) {
+            return;
+        }
+        $this->replyText = trim($this->replyText) === ''
+            ? $tpl->body
+            : $this->replyText . "\n" . $tpl->body;
+        $this->internalNoteMode = false;
     }
 
     public function toggleAutoDownloadMedia(MediaAutoDownloadService $autoDL): void
@@ -591,6 +698,14 @@ class SharedInbox extends Page
         }
 
         try {
+            if ($this->internalNoteMode) {
+                $inboxService->addInternalNote($conversation, $user, $this->replyText);
+                $this->replyText = '';
+                $this->dispatch('wa-scroll-bottom');
+                Notification::make()->title('Catatan internal CS disimpan')->success()->send();
+                return;
+            }
+
             if ($this->attachment !== null) {
                 $maxKb = (int) config('wagateway.max_upload_kb', 16384);
                 $this->validate([
@@ -685,6 +800,10 @@ class SharedInbox extends Page
                 'phone_number',
                 'is_group',
                 'auto_download_media',
+                'is_pinned',
+                'is_archived',
+                'is_muted',
+                'labels',
                 'contact_name',
                 'assigned_user_id',
                 'status',
@@ -696,16 +815,31 @@ class SharedInbox extends Page
             ->with(['device:id,tenant_id,wa_node_id,name,phone_number,status,simulate_typing', 'assignedUser:id,name'])
             ->where('tenant_id', $tenant->id);
 
-        if ($this->filter === 'mine') {
-            $query->where('assigned_user_id', auth()->id());
-        } elseif ($this->filter === 'unassigned') {
-            $query->whereNull('assigned_user_id');
-        } elseif ($this->filter === 'open') {
-            $query->where('status', 'open');
-        } elseif ($this->filter === 'groups') {
-            $query->where('is_group', true);
-        } elseif ($this->filter === 'resolved') {
-            $query->where('status', 'resolved');
+        if ($this->deviceFilter !== '') {
+            $query->where('device_id', $this->deviceFilter);
+        }
+
+        if ($this->labelFilter !== '') {
+            $query->whereJsonContains('labels', $this->labelFilter);
+        }
+
+        if ($this->filter === 'archived') {
+            $query->where('is_archived', true);
+        } else {
+            $query->where('is_archived', false);
+            if ($this->filter === 'mine') {
+                $query->where('assigned_user_id', auth()->id());
+            } elseif ($this->filter === 'unassigned') {
+                $query->whereNull('assigned_user_id');
+            } elseif ($this->filter === 'open') {
+                $query->where('status', 'open');
+            } elseif ($this->filter === 'groups') {
+                $query->where('is_group', true);
+            } elseif ($this->filter === 'pinned') {
+                $query->where('is_pinned', true);
+            } elseif ($this->filter === 'resolved') {
+                $query->where('status', 'resolved');
+            }
         }
 
         $search = trim($this->search);
@@ -718,6 +852,7 @@ class SharedInbox extends Page
         }
 
         return $query
+            ->orderByDesc('is_pinned')
             ->orderByDesc('last_message_at')
             ->orderByDesc('updated_at')
             ->limit(100)
@@ -769,14 +904,28 @@ class SharedInbox extends Page
             }
 
             if ($this->mediaOnly) {
+                if (in_array($this->mediaTypeFilter, ['image', 'video', 'audio', 'document'], true)) {
+                    if ($this->mediaTypeFilter === 'image') {
+                        $query->whereIn('type', ['image', 'sticker']);
+                    } else {
+                        $query->where('type', $this->mediaTypeFilter);
+                    }
+                } else {
+                    $query->where(function ($q): void {
+                        $q->whereIn('type', ['image', 'video', 'audio', 'document', 'sticker'])
+                            ->orWhere(function ($m): void {
+                                $m->whereNotNull('media_path')->where('media_path', '!=', '');
+                            })
+                            ->orWhere(function ($m): void {
+                                $m->whereNotNull('media_url')->where('media_url', '!=', '');
+                            });
+                    });
+                }
+            }
+
+            if ($this->revokedOrEditedOnly) {
                 $query->where(function ($q): void {
-                    $q->whereIn('type', ['image', 'video', 'audio', 'document', 'sticker'])
-                        ->orWhere(function ($m): void {
-                            $m->whereNotNull('media_path')->where('media_path', '!=', '');
-                        })
-                        ->orWhere(function ($m): void {
-                            $m->whereNotNull('media_url')->where('media_url', '!=', '');
-                        });
+                    $q->where('is_revoked', true)->orWhere('is_edited', true);
                 });
             }
         };
@@ -878,6 +1027,54 @@ class SharedInbox extends Page
             ->where('status', 'connected')
             ->orderBy('name')
             ->get();
+    }
+
+    public function getAllDevicesProperty(): Collection
+    {
+        $tenant = $this->getTenant();
+        if (! $tenant) {
+            return collect();
+        }
+
+        return Device::query()
+            ->select(['id', 'name', 'status'])
+            ->where('tenant_id', $tenant->id)
+            ->orderBy('name')
+            ->get();
+    }
+
+    public function getQuickRepliesProperty(): Collection
+    {
+        $tenant = $this->getTenant();
+        if (! $tenant) {
+            return collect();
+        }
+
+        return QuickReply::query()
+            ->where('tenant_id', $tenant->id)
+            ->orderBy('shortcut')
+            ->get();
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function getAvailableLabelsProperty(): array
+    {
+        $labels = [];
+        foreach ($this->conversations as $conv) {
+            if (is_array($conv->labels)) {
+                foreach ($conv->labels as $lbl) {
+                    $trimmed = trim((string) $lbl);
+                    if ($trimmed !== '') {
+                        $labels[$trimmed] = $trimmed;
+                    }
+                }
+            }
+        }
+        sort($labels);
+
+        return array_values($labels);
     }
 
     protected function getTenant(): ?Tenant

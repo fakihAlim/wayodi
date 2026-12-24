@@ -44,6 +44,7 @@ class SyncWaNodesHealthCommand extends Command
             }
         }
 
+        $alertService->checkDiskUsage();
         $alertService->checkWorkerHealth();
         $alertService->dispatchWorkerHeartbeat();
 

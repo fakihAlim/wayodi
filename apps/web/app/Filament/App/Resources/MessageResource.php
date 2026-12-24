@@ -74,6 +74,12 @@ class MessageResource extends Resource
                         ->visible(fn (Message $record): bool => is_array($record->metadata) && ! empty($record->metadata['original_body']))
                         ->columnSpanFull(),
 
+                    TextEntry::make('metadata.media_download_error')
+                        ->label('Info Gagal Unduh Media')
+                        ->color('danger')
+                        ->visible(fn (Message $record): bool => is_array($record->metadata) && ! empty($record->metadata['media_download_error']))
+                        ->columnSpanFull(),
+
                     ViewEntry::make('media_preview')
                         ->label('Lampiran Gambar / Media')
                         ->view('filament.app.infolists.message-media')
@@ -150,7 +156,18 @@ class MessageResource extends Resource
                         'failed' => 'Failed ✕',
                         default => $state,
                     })
-                    ->description(fn (Message $record): ?string => $record->is_revoked ? 'Dihapus pengirim (tetap tersimpan)' : null),
+                    ->description(function (Message $record): ?string {
+                        if ($record->is_internal_note) {
+                            return 'Catatan internal CS';
+                        }
+                        if ($record->is_revoked) {
+                            return 'Dihapus pengirim (tetap tersimpan)';
+                        }
+                        if ($record->is_edited) {
+                            return 'Pernah diedit';
+                        }
+                        return null;
+                    }),
             ])
             ->filters([
                 SelectFilter::make('device_id')

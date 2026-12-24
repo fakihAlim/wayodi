@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  php-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+      - name: Lint PHP files
+        run: |
+          find apps/web/app apps/web/config apps/web/database apps/web/routes apps/web/tests -name '*.php' -print0 | xargs -0 -n1 php -l
+
+  go-engine:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/wa-engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+      - name: Run Go tests
+        run: go test ./...
+      - name: Build Go wa-engine
+        run: go build -buildvcs=false -o /tmp/wa-engine ./cmd/server

@@ -96,6 +96,24 @@ class CampaignResource extends Resource
                         ->maxValue(300)
                         ->required(),
 
+                    TextInput::make('jitter_max_sec')
+                        ->label('Jitter Acak Maks (detik)')
+                        ->numeric()
+                        ->default(3)
+                        ->minValue(0)
+                        ->maxValue(60)
+                        ->helperText('Menambahkan variasi jeda acak agar pola kirim lebih alami.'),
+
+                    TextInput::make('send_window_start')
+                        ->label('Jam Mulai Kirim (HH:MM)')
+                        ->placeholder('08:00')
+                        ->maxLength(5),
+
+                    TextInput::make('send_window_end')
+                        ->label('Jam Selesai Kirim (HH:MM)')
+                        ->placeholder('20:00')
+                        ->maxLength(5),
+
                     Toggle::make('simulate_typing')
                         ->label('Simulasi sedang mengetik (anti-ban)')
                         ->default(true),
@@ -177,8 +195,14 @@ class CampaignResource extends Resource
                     ->placeholder('Manual / Draft'),
 
                 TextColumn::make('total_recipients')
-                    ->label('Penerima')
-                    ->formatStateUsing(fn (Campaign $record): string => "{$record->sent_count} terkirim / {$record->total_recipients} total" . ($record->failed_count > 0 ? " ({$record->failed_count} gagal)" : '')),
+                    ->label('Progres')
+                    ->formatStateUsing(function (Campaign $record): string {
+                        $pct = $record->total_recipients > 0
+                            ? min(100, (int) round((($record->sent_count + $record->failed_count) / $record->total_recipients) * 100))
+                            : 0;
+
+                        return "{$pct}% ({$record->sent_count}/{$record->total_recipients}" . ($record->failed_count > 0 ? ", {$record->failed_count} gagal" : '') . ')';
+                    }),
 
                 TextColumn::make('created_at')
                     ->label('Dibuat')
@@ -208,6 +232,16 @@ class CampaignResource extends Resource
                             ->title('Campaign mulai diproses')
                             ->success()
                             ->send();
+                    }),
+
+                Action::make('pause')
+                    ->label('Jeda')
+                    ->icon('heroicon-o-pause')
+                    ->color('warning')
+                    ->visible(fn (Campaign $record): bool => $record->status === 'processing')
+                    ->action(function (Campaign $record): void {
+                        $record->update(['status' => 'paused']);
+                        Notification::make()->title('Campaign dijeda')->warning()->send();
                     }),
 
                 Action::make('sync_progress')

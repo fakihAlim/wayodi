@@ -1,7 +1,7 @@
 # Spesifikasi Proyek — WA Gateway Yodi (`wa.yodi.my.id`)
 
 > **Dokumen handoff untuk agen AI / developer.**  
-> **Terakhir diperbarui:** `2026-12-22` (commit **`f0b3307`** pada branch `main`)  
+> **Terakhir diperbarui:** `2026-12-25` (setelah commit **`450fa91`**, pembaruan performa, media permanen, auto-download, autoreply, keamanan, & UI compact)  
 > **Repositori:** `https://github.com/fakihAlim/wayodi`  
 > **Keamanan:** Dokumen ini sengaja **tidak memuat** password, API key, token, atau secret apa pun. Kredensial lokal ada di `KREDENSIAL_DAN_PANDUAN_SISTEM.md` (git-ignored) dan `.env` server.
 
@@ -84,6 +84,9 @@ webapi/
 4. `2026_11_29_000001_create_saas_and_gateway_tables.php`
 5. `2026_12_16_000001_add_alerts_campaigns_and_inbox_tables.php`
 6. `2026_12_19_000001_add_group_and_revoke_support.php` *(melebarkan `phone_number` ke 80 char, menambah `conversations.is_group`, `messages.is_revoked`, `revoked_at`, `revoked_by`)*
+7. `2026_12_24_000001_add_performance_indexes.php` *(composite index pada `messages` dan `conversations` untuk menghindari `filesort`)*
+8. `2026_12_24_000002_add_auto_download_media_flags.php` *(`auto_download_media` pada `contacts` dan `conversations`)*
+9. `2026_12_25_000001_add_platform_enhancements.php` *(`is_pinned`/`is_archived`/`is_muted`/`labels` di `conversations`, `is_internal_note`/`is_edited` di `messages`, `is_opted_out`/`opted_out_at` di `contacts`, `jitter_max_sec`/`send_window_start`/`send_window_end` di `campaigns`, serta tabel baru `quick_replies`, `auto_reply_rules`, dan `audit_logs`)*
 
 ### Penyimpanan Metadata Tanpa Migrasi Tambahan
 * **`messages.metadata` (JSON):** `reply_message_id`, `reply_sender`, `reply_text`, `quoted_message_id`, `mentions`, `edited`, `edited_at`, `original_body`, `reactions` (map actor → emoji), `media_node_id`, `media_size`, `latitude`/`longitude`/`location_name`/`location_address`, `contact_name`/`contact_phone`/`vcard`, `poll_question`/`poll_options`/`poll_selectable_count`, `forward`, `link_preview`, `view_once`, `chatwoot_message_id`.
@@ -161,10 +164,10 @@ webapi/
 ## 7. Environment Variables Penting (Nama Saja)
 
 ### Go `wa-engine` (`/opt/wa-engine/.env`)
-`WA_NODE_ID`, `WA_LISTEN_ADDR` (`127.0.0.1:8081`), `WA_INTERNAL_SECRET`, `WA_SESSIONS_DIR`, `WA_MEDIA_DIR` (default `./storage/media`), `WA_LARAVEL_CALLBACK_URL`, `WA_LOG_LEVEL` (`INFO`), `WA_MAX_MEDIA_MB` (`16`), `WA_FULL_HISTORY_SYNC` (`true`).
+`WA_NODE_ID`, `WA_LISTEN_ADDR` (`127.0.0.1:8081`), `WA_INTERNAL_SECRET`, `WA_SESSIONS_DIR`, `WA_MEDIA_DIR` (default parent `WA_SESSIONS_DIR` + `/media`), `WA_LARAVEL_CALLBACK_URL`, `WA_LOG_LEVEL` (`INFO`), `WA_MAX_MEDIA_MB` (`16`), `WA_AUTO_DOWNLOAD_MAX_MB` (`500`, `0` = unlimited), `WA_FULL_HISTORY_SYNC` (`true`).
 
 ### Laravel (`apps/web/.env`)
-`SAAS_REGISTRATION_ENABLED`, `WA_DEFAULT_COUNTRY_CODE`, `WA_MEDIA_RETENTION_DAYS`, `WA_MAX_UPLOAD_KB`, `WA_NODE_ID`, `WA_NODE_NAME`, `WA_ENGINE_URL`, `WA_INTERNAL_SECRET`, `WA_NODE_MAX_SESSIONS`, `WA_OWNER_NAME`, `WA_OWNER_EMAIL`, `WA_OWNER_PASSWORD`, `XENDIT_SECRET_KEY`, `XENDIT_WEBHOOK_TOKEN`, `XENDIT_BASE_URL`, `XENDIT_INVOICE_DURATION`, `XENDIT_CURRENCY`.
+`SAAS_REGISTRATION_ENABLED`, `WA_DEFAULT_COUNTRY_CODE`, `WA_DISPLAY_TIMEZONE` (`Asia/Jakarta`), `WA_MEDIA_RETENTION_DAYS` (`0` = permanen), `WA_MAX_UPLOAD_KB`, `WA_DISK_ALERT_PERCENT` (`80`), `WA_USE_X_ACCEL_REDIRECT` (`false`), `WA_X_ACCEL_PREFIX` (`/protected-media`), `WA_ALLOW_PRIVATE_WEBHOOKS` (`false`), `WA_ENFORCE_PLAN_FEATURES` (`true`), `WA_NODE_ID`, `WA_NODE_NAME`, `WA_ENGINE_URL`, `WA_INTERNAL_SECRET`, `WA_NODE_MAX_SESSIONS`, `WA_OWNER_NAME`, `WA_OWNER_EMAIL`, `WA_OWNER_PASSWORD`, `XENDIT_SECRET_KEY`, `XENDIT_WEBHOOK_TOKEN`, `XENDIT_BASE_URL`, `XENDIT_INVOICE_DURATION`, `XENDIT_CURRENCY`.
 
 ---
 
@@ -178,8 +181,11 @@ webapi/
    * Build ke `.new` lalu `mv` agar tidak terkena `text file busy`.
 2. **Permission Laravel setelah `php8.5 artisan optimize` sebagai `root`:**
    * PHP-FPM CloudPanel berjalan sebagai user **`wa-yodi`**, jadi selalu jalankan `chown -R wa-yodi:wa-yodi storage bootstrap/cache`.
-3. **Nama queue Supervisor:**
-   * Worker wajib mendengarkan `--queue=wa-outbound,webhooks,default`.
+3. **Nama queue Supervisor (terpisah prioritas vs broadcast):**
+   * Worker prioritas wajib mendengarkan `--queue=wa-priority,wa-outbound` (`numprocs=2`).
+   * Worker broadcast mendengarkan `--queue=wa-broadcast` (`numprocs=1`).
+   * Worker webhook mendengarkan `--queue=webhooks,default` (`numprocs=2`).
+   * Lihat konfigurasi terbaru di `deploy/supervisor/wagateway-worker.conf`.
 4. **Gotcha Blade Laravel 13:**
    * **Jangan pernah** mencampur `@php(...)` inline dengan blok `@php ... @endphp` di file `.blade.php` yang sama! `BladeCompiler::storePhpBlocks()` akan menelan HTML di antaranya dan menyebabkan `500 ParseError: syntax error, unexpected identifier "style"`. Gunakan blok eksplisit `@php ... @endphp` di seluruh file.
 5. **Lingkungan lokal Windows (`G:\My Drive\APPS\webapi`):**
@@ -211,12 +217,19 @@ supervisorctl restart all
 
 ---
 
-## 9. Backlog / Yang Belum Dikerjakan
+## 9. Ringkasan Pembaruan Terbaru (24–25 Des 2026) & Backlog Tersisa
 
-* **Hard enforcement fitur paket:** `media_send`, `max_cs_agents`, dan `autoreply_spreadsheet` sudah ada di `plans.features`, namun belum diblokir otomatis di `MessageApiController` / `TeamAgents`.
-* **Autoreply keyword / Google Sheets:** tertera di matriks harga 5 paket Text Only, belum dibangun di Laravel.
-* **Auto-cleanup `WA_MEDIA_DIR` di Go engine:** file > 5 MB di `/opt/wa-engine/storage/media` belum memiliki goroutine/cron pembersihan otomatis (baru disk Laravel yang dibersihkan `wagateway:prune-media`).
-* **Aksi chat lanjutan ala GOWA:** `pin`, `archive`, `mute`, `star`, `mark unread`, `clear/delete chat`, `blocklist`.
+### Sudah Diimplementasikan
+* **Performa & Antrean:** non-blocking `markAsRead()` (`defer()` + timeout 2s + `connectTimeout`), window 60 pesan terbaru + tombol "Muat pesan lebih lama" di Shared Inbox, query `OR` dipecah menjadi 2 query terindeks, `preload="none"` pada video/audio, `wire:poll.visible.6s`, lazy `loadGroups` (`wire:init` + cache 5 menit), `reserveOutboundBatch` & `queueOutboundBatch` (1x reservasi kuota & 1x simpan file), pemisahan queue `wa-priority` vs `wa-broadcast`, serta opsional Nginx `X-Accel-Redirect` di `MessageMediaController`.
+* **Media Permanen & Auto-Download:** retensi default `WA_MEDIA_RETENTION_DAYS=0` (jadwal `prune-media` dinonaktifkan), toggle `Auto Media` per kontak/chat/grup (`GET/PUT /sessions/{id}/auto-download`), streaming disk `DownloadToFile` di Go `wa-engine` (live & `HistorySync`), backfill media saat `Sync Pesan`, indikator ukuran file & `media_download_error`.
+* **Anti-Revoke & Multi-Edit:** buffer cache `pending_revoke` untuk mencegah race condition, badge `Dihapus` & `edit_history` multi-versi di Shared Inbox & Status Pengiriman, serta filter `Hapus/Edit`.
+* **CS Tools & Autoreply:** Pin, Mute, Arsip, Unread, Label percakapan, filter per perangkat & tipe media, **Catatan Internal CS** (`is_internal_note`), **QuickReply** (`/template`), **AutoReplyRule** (`exact`, `contains`, `starts_with`, `regex`, opsional Google Sheets CSV URL), dan **opt-out otomatis** (`STOP`/`UNSUB`/`BERHENTI`).
+* **Broadcast + Campaign + Keamanan:** Broadcast terintegrasi ke `Campaign` (Pause/Resume/Cancel, progres %, `jitter_max_sec`, `send_window_start`/`send_window_end`, skip opt-out), hard enforcement `plans.features` (`media_send`, `max_cs_agents`, `autoreply_spreadsheet`), **SSRF Guard** (`WebhookUrlGuard`), **AuditLogResource** (`/admin`), peringatan & widget pemakaian disk (`HealthAlertService` & `AdminInfrastructureOverview`), unit test `WebhookUrlGuardAndAutoReplyTest`, dan GitHub Actions CI (`.github/workflows/ci.yml`).
+* **UI Compact Dua-Kartu:** gaya compact locked-viewport ala Shared Inbox (`.gw-split-*` di `theme-gowa.blade.php`) diterapkan ke `SendTestMessage`, `BroadcastMessage`, `ListMessages`, `ListContacts`, `ListCampaigns`, dan `ListDevices`.
+
+### Backlog Tersisa (Memerlukan Kredensial / Infrastruktur Eksternal)
+* **Aktivasi live Xendit:** menunggu `XENDIT_SECRET_KEY` & `XENDIT_WEBHOOK_TOKEN` produksi.
+* **Cloudflare R2 / S3 Media Archive & Nginx `X-Accel-Redirect`:** konfigurasi bucket R2 (`AWS_*` di `.env`) dan blok `location /protected-media/` di Nginx VPS bila ruang SSD mulai penuh.
+* **Real-time WebSocket (Laravel Reverb) & 2FA `/admin`:** memerlukan paket Composer tambahan & daemon Reverb terpisah.
 * **Newsletter/Channels, Status/Stories, MCP Server (AI Agent), VoIP (`gowa-voip`).**
-* **Aktivasi live Xendit:** menunggu `XENDIT_SECRET_KEY` & `XENDIT_WEBHOOK_TOKEN` diisi di `.env` VPS dan callback URL didaftarkan di dasbor Xendit.
-* **Re-pair untuk History Sync:** `WA_FULL_HISTORY_SYNC=true` berlaku untuk sesi baru / perangkat yang di-pair ulang.
+* **Re-pair untuk History Sync penuh:** `WA_FULL_HISTORY_SYNC=true` berlaku untuk sesi baru / perangkat yang di-pair ulang.

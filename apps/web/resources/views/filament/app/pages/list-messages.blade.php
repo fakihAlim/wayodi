@@ -10,6 +10,7 @@
             ['key' => 'read', 'code' => 'R', 'label' => 'Read', 'sub' => 'Sudah dibaca'],
             ['key' => 'failed', 'code' => '!', 'label' => 'Gagal', 'sub' => 'Perlu kirim ulang'],
             ['key' => 'inbound', 'code' => 'IN', 'label' => 'Pesan Masuk', 'sub' => 'Dari pelanggan'],
+            ['key' => 'revoked_edited', 'code' => 'DEL', 'label' => 'Dihapus / Diedit', 'sub' => 'Arsip tetap terbaca'],
         ];
     @endphp
 

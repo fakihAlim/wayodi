@@ -3,6 +3,10 @@
 namespace App\Filament\App\Pages;
 
 use App\Filament\App\Resources\MessageResource;
+use App\Models\AuditLog;
+use App\Models\Campaign;
+use App\Models\CampaignRecipient;
+use App\Models\Contact;
 use App\Models\Device;
 use App\Models\Tenant;
 use App\Services\MessageDispatcher;
@@ -51,6 +55,8 @@ class BroadcastMessage extends Page
     public $uploadedFile = null;
 
     public int $delayIntervalSec = 5;
+
+    public int $jitterMaxSec = 3;
 
     public bool $simulateTyping = true;
 
@@ -384,44 +390,117 @@ class BroadcastMessage extends Page
             return;
         }
 
-        $total = count($this->parsedRecipients);
-        $staggeredBase = max(1, $this->delayIntervalSec);
-        $batchItems = [];
+        $phoneList = array_column($this->parsedRecipients, 'phone');
+        $optedOutPhones = Contact::query()
+            ->where('tenant_id', $device->tenant_id)
+            ->where('is_opted_out', true)
+            ->whereIn('phone_number', $phoneList)
+            ->pluck('phone_number')
+            ->flip();
 
-        foreach ($this->parsedRecipients as $idx => $recipient) {
-            $personalizedText = str_replace(
-                ['{name}', '{phone}', '{nama}', '{nomor}'],
-                [$recipient['name'], $recipient['phone'], $recipient['name'], $recipient['phone']],
-                $this->textBody
-            );
-
-            $batchItems[] = [
-                'to' => $recipient['phone'],
-                'type' => $this->messageType,
-                'text' => $personalizedText ?: null,
-                'media_url' => $this->mediaUrl ?: null,
-                'source' => 'broadcast',
-                'options' => [
-                    'typing' => $this->simulateTyping,
-                    'delay_seconds' => $idx * $staggeredBase,
-                ],
-                'metadata' => [
-                    'broadcast' => true,
-                    'recipient_name' => $recipient['name'],
-                    'batch_index' => $idx + 1,
-                    'batch_total' => $total,
-                ],
-            ];
+        $activeRecipients = [];
+        $skippedOptOut = 0;
+        foreach ($this->parsedRecipients as $recipient) {
+            if ($optedOutPhones->has($recipient['phone'])) {
+                $skippedOptOut++;
+                continue;
+            }
+            $activeRecipients[] = $recipient;
         }
 
+        if ($activeRecipients === []) {
+            Notification::make()
+                ->title('Semua penerima berada dalam daftar opt-out')
+                ->warning()
+                ->send();
+            return;
+        }
+
+        $total = count($activeRecipients);
+        $staggeredBase = max(1, $this->delayIntervalSec);
+        $jitterMax = max(0, min(60, (int) $this->jitterMaxSec));
+
         try {
+            $campaign = Campaign::query()->create([
+                'tenant_id' => $device->tenant_id,
+                'device_id' => $device->id,
+                'created_by' => auth()->id(),
+                'name' => 'Broadcast ' . now()->timezone((string) config('wagateway.display_timezone', 'Asia/Jakarta'))->format('d M Y H:i'),
+                'type' => $this->messageType,
+                'message_template' => $this->textBody ?: null,
+                'media_url' => $this->mediaUrl ?: null,
+                'delay_seconds' => $staggeredBase,
+                'jitter_max_sec' => $jitterMax,
+                'simulate_typing' => $this->simulateTyping,
+                'status' => 'processing',
+                'started_at' => now(),
+                'total_recipients' => $total,
+            ]);
+
+            $cumulativeDelay = 0;
+            $batchItems = [];
+            $recipientRows = [];
+            $now = now();
+
+            foreach ($activeRecipients as $idx => $recipient) {
+                $personalizedText = str_replace(
+                    ['{name}', '{phone}', '{nama}', '{nomor}'],
+                    [$recipient['name'], $recipient['phone'], $recipient['name'], $recipient['phone']],
+                    $this->textBody
+                );
+
+                $batchItems[] = [
+                    'to' => $recipient['phone'],
+                    'type' => $this->messageType,
+                    'text' => $personalizedText ?: null,
+                    'media_url' => $this->mediaUrl ?: null,
+                    'source' => 'broadcast',
+                    'campaign_id' => $campaign->id,
+                    'options' => [
+                        'typing' => $this->simulateTyping,
+                        'delay_seconds' => $cumulativeDelay,
+                    ],
+                    'metadata' => [
+                        'broadcast' => true,
+                        'campaign_id' => $campaign->id,
+                        'recipient_name' => $recipient['name'],
+                        'batch_index' => $idx + 1,
+                        'batch_total' => $total,
+                    ],
+                ];
+
+                $recipientRows[] = [
+                    'campaign_id' => $campaign->id,
+                    'phone_number' => $recipient['phone'],
+                    'recipient_name' => $recipient['name'],
+                    'status' => 'queued',
+                    'processed_at' => $now,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+
+                $jitter = $jitterMax > 0 ? random_int(0, $jitterMax) : 0;
+                $cumulativeDelay += $staggeredBase + $jitter;
+            }
+
             $queuedCount = $dispatcher->queueOutboundBatch($device, $batchItems, $this->uploadedFile);
 
-            $estMinutes = ceil(($total * $staggeredBase) / 60);
+            foreach (array_chunk($recipientRows, 200) as $chunk) {
+                CampaignRecipient::query()->insert($chunk);
+            }
+
+            AuditLog::record('broadcast.queued', $campaign, [
+                'queued' => $queuedCount,
+                'skipped_opt_out' => $skippedOptOut,
+                'device_id' => $device->id,
+            ], $device->tenant_id);
+
+            $estMinutes = ceil($cumulativeDelay / 60);
+            $extra = $skippedOptOut > 0 ? " ({$skippedOptOut} dilewati karena opt-out)" : '';
 
             Notification::make()
-                ->title("Broadcast Berhasil Dijadwalkan!")
-                ->body("{$queuedCount} pesan berhasil dimasukkan ke antrean anti-ban. Estimasi selesai ~{$estMinutes} menit.")
+                ->title('Broadcast Berhasil Dijadwalkan!')
+                ->body("{$queuedCount} pesan masuk antrean wa-broadcast{$extra}. Tercatat di Campaign Terjadwal. Estimasi selesai ~{$estMinutes} menit.")
                 ->success()
                 ->send();
 

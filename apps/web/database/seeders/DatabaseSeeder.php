@@ -30,6 +30,8 @@ class DatabaseSeeder extends Seeder
                     'media_send' => true,
                     'number_check' => true,
                     'csv_import' => true,
+                    'autoreply_spreadsheet' => true,
+                    'max_cs_agents' => null,
                 ],
                 'is_public' => false,
                 'is_active' => true,

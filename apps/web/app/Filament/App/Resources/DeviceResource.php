@@ -3,6 +3,7 @@
 namespace App\Filament\App\Resources;
 
 use App\Filament\App\Resources\DeviceResource\Pages;
+use App\Models\AuditLog;
 use App\Models\Device;
 use App\Services\WaEngineClient;
 use BackedEnum;
@@ -181,6 +182,7 @@ class DeviceResource extends Resource
                             ->action(function (Device $record): void {
                                 $record->assignFreshApiToken();
                                 $record->save();
+                                AuditLog::record('device.token_rotated', $record, ['name' => $record->name]);
 
                                 Notification::make()
                                     ->title('API Token baru berhasil dibuat')
@@ -204,6 +206,7 @@ class DeviceResource extends Resource
                                 'last_qr_code' => null,
                                 'last_pairing_code' => null,
                             ]);
+                            AuditLog::record('device.logged_out', $record, ['name' => $record->name, 'phone' => $record->phone_number]);
                             Notification::make()->title('Perangkat berhasil di-logout')->success()->send();
                         } catch (Throwable $e) {
                             Notification::make()->title('Gagal logout')->body($e->getMessage())->danger()->send();
@@ -211,7 +214,10 @@ class DeviceResource extends Resource
                     }),
 
                 EditAction::make(),
-                DeleteAction::make(),
+                DeleteAction::make()
+                    ->before(function (Device $record): void {
+                        AuditLog::record('device.deleted', $record, ['name' => $record->name, 'phone' => $record->phone_number]);
+                    }),
             ]);
     }
 

@@ -48,6 +48,70 @@ class QuotaGuardService
         }
     }
 
+    public function ensureCanSendMedia(Tenant $tenant, string $type): void
+    {
+        if (! (bool) config('wagateway.enforce_plan_features', true)) {
+            return;
+        }
+
+        if (! in_array(strtolower($type), ['image', 'document', 'video', 'audio', 'sticker'], true)) {
+            return;
+        }
+
+        $subscription = $this->ensureActiveSubscription($tenant);
+        $plan = $subscription->plan;
+        if (! $plan || $plan->slug === 'internal-unlimited') {
+            return;
+        }
+
+        $features = is_array($plan->features) ? $plan->features : [];
+        if (array_key_exists('media_send', $features) && ! (bool) $features['media_send']) {
+            throw new QuotaExceededException("Paket '{$plan->name}' hanya mendukung pengiriman teks (Text Only). Silakan upgrade paket untuk mengirim media/dokumen.");
+        }
+    }
+
+    public function ensureCanAddCsAgent(Tenant $tenant): void
+    {
+        if (! (bool) config('wagateway.enforce_plan_features', true)) {
+            return;
+        }
+
+        $subscription = $this->ensureActiveSubscription($tenant);
+        $plan = $subscription->plan;
+        if (! $plan || $plan->slug === 'internal-unlimited') {
+            return;
+        }
+
+        $features = is_array($plan->features) ? $plan->features : [];
+        if (! array_key_exists('max_cs_agents', $features) || $features['max_cs_agents'] === null) {
+            return;
+        }
+
+        $maxAgents = max(0, (int) $features['max_cs_agents']);
+        $currentAgents = $tenant->users()->where('users.id', '!=', $tenant->owner_id)->count();
+        if ($currentAgents >= $maxAgents) {
+            throw new QuotaExceededException("Batas maksimal CS Agent ({$maxAgents} agen) pada paket '{$plan->name}' telah tercapai.");
+        }
+    }
+
+    public function ensureCanUseAutoreplySpreadsheet(Tenant $tenant): void
+    {
+        if (! (bool) config('wagateway.enforce_plan_features', true)) {
+            return;
+        }
+
+        $subscription = $this->ensureActiveSubscription($tenant);
+        $plan = $subscription->plan;
+        if (! $plan || $plan->slug === 'internal-unlimited') {
+            return;
+        }
+
+        $features = is_array($plan->features) ? $plan->features : [];
+        if (array_key_exists('autoreply_spreadsheet', $features) && ! (bool) $features['autoreply_spreadsheet']) {
+            throw new QuotaExceededException("Fitur autoreply Google Sheets tidak tersedia pada paket '{$plan->name}'.");
+        }
+    }
+
     /**
      * Atomically reserves 1 outbound message quota if the tenant's plan has a monthly cap.
      * Returns true if a finite quota slot was reserved (so failures can refund it).

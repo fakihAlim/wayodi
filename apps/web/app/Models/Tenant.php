@@ -95,4 +95,19 @@ class Tenant extends Model
     {
         return $this->hasMany(Conversation::class);
     }
+
+    public function quickReplies(): HasMany
+    {
+        return $this->hasMany(QuickReply::class);
+    }
+
+    public function autoReplyRules(): HasMany
+    {
+        return $this->hasMany(AutoReplyRule::class);
+    }
+
+    public function auditLogs(): HasMany
+    {
+        return $this->hasMany(AuditLog::class);
+    }
 }

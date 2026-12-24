@@ -19,6 +19,12 @@ return [
     'display_timezone' => env('WA_DISPLAY_TIMEZONE', 'Asia/Jakarta'),
     'media_retention_days' => (int) env('WA_MEDIA_RETENTION_DAYS', 0), // 0 = simpan permanen
     'max_upload_kb' => (int) env('WA_MAX_UPLOAD_KB', 16384), // 16 MB
+    'disk_alert_percent' => (int) env('WA_DISK_ALERT_PERCENT', 80),
+    'use_x_accel_redirect' => (bool) env('WA_USE_X_ACCEL_REDIRECT', false),
+    'x_accel_prefix' => env('WA_X_ACCEL_PREFIX', '/protected-media'),
+    'allow_private_webhooks' => (bool) env('WA_ALLOW_PRIVATE_WEBHOOKS', false),
+    'enforce_plan_features' => (bool) env('WA_ENFORCE_PLAN_FEATURES', true),
+    'opt_out_keywords' => ['stop', 'unsub', 'unsubscribe', 'berhenti', 'batal promo'],
 
     /*
     |--------------------------------------------------------------------------

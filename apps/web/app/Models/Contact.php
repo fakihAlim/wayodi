@@ -16,6 +16,8 @@ class Contact extends Model
         'phone_number',
         'is_wa_registered',
         'auto_download_media',
+        'is_opted_out',
+        'opted_out_at',
         'wa_verified_at',
         'custom_attributes',
         'notes',
@@ -26,6 +28,8 @@ class Contact extends Model
         return [
             'is_wa_registered' => 'boolean',
             'auto_download_media' => 'boolean',
+            'is_opted_out' => 'boolean',
+            'opted_out_at' => 'datetime',
             'wa_verified_at' => 'datetime',
             'custom_attributes' => 'array',
         ];

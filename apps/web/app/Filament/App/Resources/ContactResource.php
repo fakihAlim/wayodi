@@ -77,8 +77,12 @@ class ContactResource extends Resource
                     Toggle::make('auto_download_media')
                         ->label('Otomatis download semua media')
                         ->helperText('Jika aktif, semua foto, video, audio, dan dokumen dari kontak ini (termasuk file besar & hasil sync riwayat) otomatis diunduh dan disimpan permanen.')
-                        ->default(false)
-                        ->columnSpanFull(),
+                        ->default(false),
+
+                    Toggle::make('is_opted_out')
+                        ->label('Opt-out / Blokir Broadcast')
+                        ->helperText('Aktif otomatis jika kontak membalas STOP/UNSUB. Kontak dilewati saat broadcast dan campaign.')
+                        ->default(false),
 
                     Textarea::make('notes')
                         ->label('Catatan')
@@ -122,6 +126,13 @@ class ContactResource extends Resource
                     ->label('Auto Media')
                     ->boolean()
                     ->tooltip('Otomatis unduh semua media dari kontak ini'),
+
+                IconColumn::make('is_opted_out')
+                    ->label('Opt-out')
+                    ->boolean()
+                    ->trueColor('danger')
+                    ->falseColor('gray')
+                    ->tooltip('Dilewati saat broadcast/campaign'),
 
                 TextColumn::make('updated_at')
                     ->label('Diperbarui')

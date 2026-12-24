@@ -1286,11 +1286,11 @@ func (m *Manager) saveInboundMedia(
 	msgID, msgType, mimeType, fileName string,
 	downloadable whatsmeow.DownloadableMessage,
 	allowLarge bool,
-) (mediaBase64, mediaID string, mediaSize int64, outMime, outFileName string) {
+) (mediaBase64, mediaID string, mediaSize int64, outMime, outFileName, dlErrMsg string) {
 	outMime = mimeType
 	outFileName = fileName
 	if downloadable == nil {
-		return "", "", 0, outMime, outFileName
+		return "", "", 0, outMime, outFileName, ""
 	}
 
 	safeMsgID := strings.Map(func(r rune) rune {
@@ -1308,7 +1308,7 @@ func (m *Manager) saveInboundMedia(
 		tmpFile, err := os.CreateTemp(m.mediaDir, sess.deviceID+"_dl_*.tmp")
 		if err != nil {
 			log.Printf("[session] create temp media file failed for %s: %v", sess.deviceID, err)
-			return "", "", 0, outMime, outFileName
+			return "", "", 0, outMime, outFileName, fmt.Sprintf("temp file failed: %v", err)
 		}
 		tmpPath := tmpFile.Name()
 
@@ -1319,21 +1319,21 @@ func (m *Manager) saveInboundMedia(
 			_ = tmpFile.Close()
 			_ = os.Remove(tmpPath)
 			log.Printf("[session] auto-download %s failed for %s: %v", msgType, sess.deviceID, dlErr)
-			return "", "", 0, outMime, outFileName
+			return "", "", 0, outMime, outFileName, dlErr.Error()
 		}
 
 		info, statErr := tmpFile.Stat()
 		if statErr != nil || info.Size() <= 0 {
 			_ = tmpFile.Close()
 			_ = os.Remove(tmpPath)
-			return "", "", 0, outMime, outFileName
+			return "", "", 0, outMime, outFileName, "downloaded file is empty"
 		}
 		mediaSize = info.Size()
 		if limit > 0 && mediaSize > limit {
 			_ = tmpFile.Close()
 			_ = os.Remove(tmpPath)
 			log.Printf("[session] auto-download %s exceeded limit (%d > %d) for %s", msgType, mediaSize, limit, sess.deviceID)
-			return "", "", 0, outMime, outFileName
+			return "", "", 0, outMime, outFileName, fmt.Sprintf("exceeded auto-download limit (%d MB)", limit/(1024*1024))
 		}
 
 		if outMime == "" {
@@ -1356,7 +1356,7 @@ func (m *Manager) saveInboundMedia(
 			if readErr == nil {
 				mediaBase64 = base64.StdEncoding.EncodeToString(data)
 			}
-			return mediaBase64, "", mediaSize, outMime, outFileName
+			return mediaBase64, "", mediaSize, outMime, outFileName, ""
 		}
 
 		ext := filepath.Ext(outFileName)
@@ -1367,9 +1367,9 @@ func (m *Manager) saveInboundMedia(
 		if renameErr := os.Rename(tmpPath, filepath.Join(m.mediaDir, storedName)); renameErr != nil {
 			_ = os.Remove(tmpPath)
 			log.Printf("[session] finalize auto-download media %s failed: %v", storedName, renameErr)
-			return "", "", 0, outMime, outFileName
+			return "", "", 0, outMime, outFileName, renameErr.Error()
 		}
-		return "", storedName, mediaSize, outMime, outFileName
+		return "", storedName, mediaSize, outMime, outFileName, ""
 	}
 
 	dlCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -1377,10 +1377,13 @@ func (m *Manager) saveInboundMedia(
 	cancel()
 	if dlErr != nil {
 		log.Printf("[session] download %s failed for %s: %v", msgType, sess.deviceID, dlErr)
-		return "", "", 0, outMime, outFileName
+		return "", "", 0, outMime, outFileName, dlErr.Error()
 	}
-	if int64(len(data)) <= 0 || int64(len(data)) > m.maxMediaBytes {
-		return "", "", 0, outMime, outFileName
+	if int64(len(data)) <= 0 {
+		return "", "", 0, outMime, outFileName, "downloaded file is empty"
+	}
+	if int64(len(data)) > m.maxMediaBytes {
+		return "", "", 0, outMime, outFileName, fmt.Sprintf("exceeded max size (%d MB)", m.maxMediaBytes/(1024*1024))
 	}
 
 	mediaSize = int64(len(data))
@@ -1391,7 +1394,7 @@ func (m *Manager) saveInboundMedia(
 		outFileName = defaultFilename(outMime)
 	}
 	if mediaSize <= 5*1024*1024 {
-		return base64.StdEncoding.EncodeToString(data), "", mediaSize, outMime, outFileName
+		return base64.StdEncoding.EncodeToString(data), "", mediaSize, outMime, outFileName, ""
 	}
 
 	ext := filepath.Ext(outFileName)
@@ -1401,9 +1404,9 @@ func (m *Manager) saveInboundMedia(
 	storedName := fmt.Sprintf("%s_%s%s", sess.deviceID, safeMsgID, ext)
 	if writeErr := os.WriteFile(filepath.Join(m.mediaDir, storedName), data, 0600); writeErr != nil {
 		log.Printf("[session] save large media %s failed: %v", storedName, writeErr)
-		return "", "", 0, outMime, outFileName
+		return "", "", 0, outMime, outFileName, writeErr.Error()
 	}
-	return "", storedName, mediaSize, outMime, outFileName
+	return "", storedName, mediaSize, outMime, outFileName, ""
 }
 
 func parseGroupJID(raw string) (types.JID, error) {
@@ -2013,7 +2016,7 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 		}
 
 		autoDL := m.isAutoDownloadTarget(sess.deviceID, fromValue, rawChatJID.String(), senderPhone, chatUser)
-		mediaBase64, mediaID, mediaSize, mimeType, fileName := m.saveInboundMedia(
+		mediaBase64, mediaID, mediaSize, mimeType, fileName, mediaDLErr := m.saveInboundMedia(
 			sess,
 			string(evt.Info.ID),
 			msgType,
@@ -2063,6 +2066,9 @@ func (m *Manager) handleWhatsAppEvent(sess *ManagedSession, rawEvt any) {
 		if mediaID != "" {
 			payload["media_id"] = mediaID
 			payload["media_size"] = mediaSize
+		}
+		if mediaDLErr != "" {
+			payload["media_download_error"] = mediaDLErr
 		}
 
 		m.notifier.Emit("message.received", sess.deviceID, payload)
@@ -2409,8 +2415,9 @@ func (m *Manager) processHistorySync(sess *ManagedSession, evt *events.HistorySy
 			var mediaBase64 string
 			var mediaID string
 			var mediaSize int64
+			var mediaDLErr string
 			if downloadable != nil && m.isAutoDownloadTarget(sess.deviceID, convKey, rawID, senderPhone) {
-				mediaBase64, mediaID, mediaSize, mimeType, fileName = m.saveInboundMedia(
+				mediaBase64, mediaID, mediaSize, mimeType, fileName, mediaDLErr = m.saveInboundMedia(
 					sess,
 					key.GetID(),
 					msgType,
@@ -2447,6 +2454,9 @@ func (m *Manager) processHistorySync(sess *ManagedSession, evt *events.HistorySy
 			if mediaID != "" {
 				payload["media_id"] = mediaID
 				payload["media_size"] = mediaSize
+			}
+			if mediaDLErr != "" {
+				payload["media_download_error"] = mediaDLErr
 			}
 			if savedName != "" {
 				payload["saved_name"] = savedName

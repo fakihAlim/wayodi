@@ -58,6 +58,14 @@ class MessageMediaController extends Controller
                 $headers['Content-Disposition'] = 'inline; filename="' . addslashes($filename) . '"';
             }
 
+            // Optional Nginx X-Accel-Redirect fast-path so PHP-FPM is freed immediately for large media files.
+            if ($disk === 'local' && (bool) config('wagateway.use_x_accel_redirect', false)) {
+                $prefix = rtrim((string) config('wagateway.x_accel_prefix', '/protected-media'), '/');
+                $headers['X-Accel-Redirect'] = $prefix . '/' . ltrim($message->media_path, '/');
+
+                return response()->stream(static function (): void {}, 200, $headers);
+            }
+
             return Storage::disk($disk)->response(
                 $message->media_path,
                 $filename,

@@ -432,6 +432,18 @@
             border: 1px dashed var(--gc-danger);
         }
 
+        .gc-bubble.note {
+            background: #fef9c3;
+            border: 1px solid #facc15;
+            color: #422006;
+        }
+
+        .dark .gc-bubble.note {
+            background: rgba(234, 179, 8, 0.16);
+            border: 1px solid rgba(250, 204, 21, 0.4);
+            color: #fef08a;
+        }
+
         .gc-sender {
             font-size: 11.5px;
             font-weight: 700;
@@ -684,11 +696,13 @@
                     <div class="gc-left-controls">
                         <select class="gc-pill-select" wire:model.live="filter">
                             <option value="all">Semua chat</option>
+                            <option value="pinned">Disematkan (Pin)</option>
                             <option value="mine">Ditugaskan ke saya</option>
                             <option value="unassigned">Belum ada CS</option>
                             <option value="groups">Grup saja</option>
                             <option value="open">Status: Open</option>
                             <option value="resolved">Status: Selesai</option>
+                            <option value="archived">Arsip</option>
                         </select>
                         <button type="button" wire:click="toggleNewContactPanel" class="gc-pill-btn {{ $showNewContactPanel ? 'active' : '' }}" title="Tambah kontak & mulai chat">
                             + Kontak
@@ -697,6 +711,31 @@
                             CS
                         </a>
                     </div>
+
+                    @php
+                        $allDevicesList = $this->allDevices;
+                        $availableLabels = $this->availableLabels;
+                    @endphp
+                    @if ($allDevicesList->count() > 1 || $availableLabels !== [])
+                        <div class="gc-left-controls">
+                            @if ($allDevicesList->count() > 1)
+                                <select class="gc-pill-select" wire:model.live="deviceFilter" title="Filter perangkat">
+                                    <option value="">Semua perangkat</option>
+                                    @foreach ($allDevicesList as $devOpt)
+                                        <option value="{{ $devOpt->id }}">{{ $devOpt->name }}</option>
+                                    @endforeach
+                                </select>
+                            @endif
+                            @if ($availableLabels !== [])
+                                <select class="gc-pill-select" wire:model.live="labelFilter" title="Filter label">
+                                    <option value="">Semua label</option>
+                                    @foreach ($availableLabels as $lblOpt)
+                                        <option value="{{ $lblOpt }}">{{ $lblOpt }}</option>
+                                    @endforeach
+                                </select>
+                            @endif
+                        </div>
+                    @endif
 
                     @if ($showNewContactPanel)
                         @php
@@ -735,7 +774,11 @@
                             <div class="gc-avatar">{{ $makeInitial($conv->contact_name, $conv->phone_number) }}</div>
                             <div class="gc-row-body">
                                 <div class="gc-row-top">
-                                    <span class="gc-row-name">{{ $convName }}</span>
+                                    <span class="gc-row-name">
+                                        @if ($conv->is_pinned) &#128204; @endif
+                                        @if ($conv->is_muted) &#128263; @endif
+                                        {{ $convName }}
+                                    </span>
                                     @if ($conv->unread_count > 0)
                                         <span class="gc-unread">{{ $conv->unread_count }}</span>
                                     @endif
@@ -743,6 +786,9 @@
                                 <div class="gc-row-date">
                                     {{ $formatDate($conv->last_message_at) }}
                                     @if ($conv->is_group) &bull; Grup @endif
+                                    @if (is_array($conv->labels) && $conv->labels !== [])
+                                        &bull; {{ implode(', ', array_slice($conv->labels, 0, 2)) }}
+                                    @endif
                                 </div>
                             </div>
                         </button>
@@ -785,7 +831,19 @@
                             </div>
                         </div>
 
-                        <div class="gc-head-actions">
+                        <div class="gc-head-actions" style="flex-wrap: wrap; justify-content: flex-end;">
+                            <button type="button" wire:click="togglePin" class="gc-pill-btn {{ $active->is_pinned ? 'active' : '' }}" title="Sematkan chat">
+                                {{ $active->is_pinned ? 'Unpin' : 'Pin' }}
+                            </button>
+                            <button type="button" wire:click="toggleMute" class="gc-pill-btn {{ $active->is_muted ? 'active' : '' }}" title="Bisukan notifikasi">
+                                {{ $active->is_muted ? 'Unmute' : 'Mute' }}
+                            </button>
+                            <button type="button" wire:click="toggleArchive" class="gc-pill-btn {{ $active->is_archived ? 'active' : '' }}" title="Arsipkan chat">
+                                {{ $active->is_archived ? 'Unarchive' : 'Arsip' }}
+                            </button>
+                            <button type="button" wire:click="markUnread" class="gc-pill-btn" title="Tandai belum dibaca">
+                                Unread
+                            </button>
                             <button
                                 type="button"
                                 wire:click="toggleAutoDownloadMedia"
@@ -824,8 +882,8 @@
                         </form>
                     @endif
 
-                    <div class="gc-toolbar">
-                        <div class="gc-search" style="flex: 1;">
+                    <div class="gc-toolbar" style="flex-wrap: wrap; gap: 6px 8px;">
+                        <div class="gc-search" style="flex: 1; min-width: 150px;">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--gc-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
                                 <circle cx="11" cy="11" r="8"></circle>
                                 <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
@@ -834,8 +892,29 @@
                         </div>
                         <label class="gc-toggle">
                             <input type="checkbox" wire:model.live="mediaOnly" />
-                            <span>Media saja</span>
+                            <span>Media</span>
                         </label>
+                        @if ($mediaOnly)
+                            <select class="gc-pill-select" style="flex: 0 0 auto; padding: 3px 8px;" wire:model.live="mediaTypeFilter">
+                                <option value="all">Semua media</option>
+                                <option value="image">Foto/Stiker</option>
+                                <option value="video">Video</option>
+                                <option value="audio">Audio</option>
+                                <option value="document">Dokumen</option>
+                            </select>
+                        @endif
+                        <label class="gc-toggle">
+                            <input type="checkbox" wire:model.live="revokedOrEditedOnly" />
+                            <span>Hapus/Edit</span>
+                        </label>
+                        <form wire:submit="addLabel" style="display: inline-flex; align-items: center; gap: 4px;">
+                            <input type="text" wire:model="newLabel" class="gc-compose-input" style="width: 105px; padding: 3px 9px; font-size: 11.5px;" placeholder="+ Label" />
+                        </form>
+                        @if (is_array($active->labels) && $active->labels !== [])
+                            @foreach ($active->labels as $lbl)
+                                <button type="button" wire:click="removeLabel('{{ $lbl }}')" class="gc-act" title="Hapus label">{{ $lbl }} &times;</button>
+                            @endforeach
+                        @endif
                         <div style="display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;">
                             <select class="gc-pill-select" style="flex: 0 0 auto; padding: 4px 8px;" wire:model="syncHistoryCount" title="Jumlah pesan lama yang diminta">
                                 <option value="50">50</option>
@@ -949,7 +1028,12 @@
                             @endif
 
                             <div class="gc-msg {{ $isOutbound ? 'out' : 'in' }}" wire:key="msg-{{ $msg->id }}">
-                                <div class="gc-bubble {{ $isOutbound ? 'out' : 'in' }} {{ $isSticker ? 'sticker' : '' }} {{ $msg->is_revoked ? 'revoked' : '' }}">
+                                <div class="gc-bubble {{ $msg->is_internal_note ? 'note' : ($isOutbound ? 'out' : 'in') }} {{ $isSticker ? 'sticker' : '' }} {{ $msg->is_revoked ? 'revoked' : '' }}">
+                                    @if ($msg->is_internal_note)
+                                        <div style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 3px;">
+                                            Catatan Internal CS &bull; tidak dikirim ke WhatsApp
+                                        </div>
+                                    @endif
                                     @if ($isOutbound && $msg->user)
                                         <div class="gc-sender">{{ $msg->user->name }}</div>
                                     @elseif (! $isOutbound && $active->is_group && $msg->sender_name)
@@ -1005,14 +1089,35 @@
                                         <div class="wa-text" style="white-space: pre-wrap;">{!! \App\Services\WhatsAppFormatter::toHtml($msg->body) !!}</div>
                                     @endif
 
-                                    @if (! empty($meta['original_body']) && (string) $meta['original_body'] !== (string) $msg->body)
+                                    @if (! empty($meta['media_download_error']))
+                                        <div style="margin-top: 4px; font-size: 11px; color: var(--gc-danger); font-weight: 600;">
+                                            Media gagal diunduh: {{ $meta['media_download_error'] }}
+                                        </div>
+                                    @endif
+
+                                    @if (! empty($meta['media_size']))
+                                        <div style="margin-top: 2px; font-size: 10.5px; color: var(--gc-muted);">
+                                            Ukuran: {{ number_format(((int) $meta['media_size']) / 1048576, 2) }} MB
+                                        </div>
+                                    @endif
+
+                                    @if (! empty($meta['edit_history']) && is_array($meta['edit_history']))
+                                        <details style="margin-top: 4px; padding: 4px 8px; border-radius: 6px; background: var(--gc-quote-bg); font-size: 11px; color: var(--gc-muted);">
+                                            <summary style="cursor: pointer; font-weight: 600;">Riwayat edit ({{ count($meta['edit_history']) }} versi sebelumnya)</summary>
+                                            @foreach ($meta['edit_history'] as $ver)
+                                                <div style="margin-top: 3px; border-top: 1px solid var(--gc-border); padding-top: 2px;">
+                                                    <span class="wa-text">{!! \App\Services\WhatsAppFormatter::toHtml((string) ($ver['body'] ?? '')) !!}</span>
+                                                </div>
+                                            @endforeach
+                                        </details>
+                                    @elseif (! empty($meta['original_body']) && (string) $meta['original_body'] !== (string) $msg->body)
                                         <div style="margin-top: 4px; padding: 4px 8px; border-radius: 6px; background: var(--gc-quote-bg); font-size: 11px; color: var(--gc-muted);">
                                             <strong>Teks awal:</strong> <span class="wa-text">{!! \App\Services\WhatsAppFormatter::toHtml((string) $meta['original_body']) !!}</span>
                                         </div>
                                     @endif
 
                                     <div class="gc-msg-meta">
-                                        @if ($msg->wa_message_id && ! $msg->is_revoked)
+                                        @if ($msg->wa_message_id && ! $msg->is_revoked && ! $msg->is_internal_note)
                                             <div class="gc-actions">
                                                 <button type="button" wire:click="setReplyTo('{{ $msg->id }}')" class="gc-act">Balas</button>
                                                 <button type="button" wire:click="startForward('{{ $msg->id }}')" class="gc-act">Teruskan</button>
@@ -1141,14 +1246,28 @@
                                 </div>
                             @endif
 
+                            @php
+                                $quickRepliesList = $this->quickReplies;
+                            @endphp
                             <div class="gc-composer-bar">
                                 <button type="button" wire:click="$toggle('showExtraComposer')" class="gc-pill-btn {{ $showExtraComposer ? 'active' : '' }}" title="Lampiran, Lokasi, Kontak, Poll" style="padding: 8px 11px;">+</button>
-                                <input type="text" wire:model="replyText" class="gc-compose-input" placeholder="Ketik pesan..." />
+                                <button type="button" wire:click="$toggle('internalNoteMode')" class="gc-pill-btn {{ $internalNoteMode ? 'active' : '' }}" title="Toggle catatan internal CS (tidak dikirim ke WhatsApp)" style="padding: 8px 10px;">
+                                    {{ $internalNoteMode ? 'Catatan' : 'WA' }}
+                                </button>
+                                @if ($quickRepliesList->isNotEmpty() && ! $internalNoteMode)
+                                    <select class="gc-pill-select" style="flex: 0 0 auto; max-width: 145px;" wire:change="applyQuickReply($event.target.value); $event.target.value = '';">
+                                        <option value="">/template</option>
+                                        @foreach ($quickRepliesList as $qr)
+                                            <option value="{{ $qr->id }}">/{{ $qr->shortcut }} - {{ $qr->title }}</option>
+                                        @endforeach
+                                    </select>
+                                @endif
+                                <input type="text" wire:model="replyText" class="gc-compose-input" placeholder="{{ $internalNoteMode ? 'Tulis catatan internal khusus tim CS...' : 'Ketik pesan...' }}" />
                                 <button type="submit" class="gc-send">
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                                         <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"></path>
                                     </svg>
-                                    <span>Kirim</span>
+                                    <span>{{ $internalNoteMode ? 'Simpan' : 'Kirim' }}</span>
                                 </button>
                             </div>
 

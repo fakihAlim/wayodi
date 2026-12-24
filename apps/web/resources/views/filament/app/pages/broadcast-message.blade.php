@@ -49,7 +49,7 @@
                         @endforeach
                     </select>
 
-                    <div style="display: grid; grid-template-columns: minmax(0, 1fr) 82px; gap: 6px;">
+                    <div style="display: grid; grid-template-columns: minmax(0, 1fr) 74px 74px; gap: 6px;">
                         <select wire:model.live="messageType" class="gw-pill-select" title="Tipe pesan">
                             <option value="text">Teks</option>
                             <option value="image">Gambar</option>
@@ -57,7 +57,8 @@
                             <option value="video">Video</option>
                             <option value="audio">Audio</option>
                         </select>
-                        <input type="number" wire:model.live="delayIntervalSec" min="1" max="300" class="gw-pill-input" style="width: 100%; text-align: center;" title="Jeda antar pesan (detik)" placeholder="dtk" />
+                        <input type="number" wire:model.live="delayIntervalSec" min="1" max="300" class="gw-pill-input" style="width: 100%; text-align: center; padding-inline: 6px;" title="Jeda antar pesan (detik)" placeholder="dtk" />
+                        <input type="number" wire:model.live="jitterMaxSec" min="0" max="60" class="gw-pill-input" style="width: 100%; text-align: center; padding-inline: 6px;" title="Jitter acak maks (detik)" placeholder="+jtr" />
                     </div>
 
                     <label class="gw-check-row" style="font-size: 11.5px; color: var(--gc-muted);">

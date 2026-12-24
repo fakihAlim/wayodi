@@ -103,7 +103,70 @@ class HealthAlertService
             SystemSetting::setValue('worker_heartbeat_dispatched_at', now()->toIso8601String());
         }
 
-        RecordWorkerHeartbeatJob::dispatch()->onQueue('wa-outbound');
+        RecordWorkerHeartbeatJob::dispatch()->onQueue('wa-priority');
+    }
+
+    /**
+     * @return array{total_gb: float, used_gb: float, free_gb: float, used_percent: float}
+     */
+    public function getDiskStats(?string $path = null): array
+    {
+        $target = $path ?: storage_path();
+        $total = @disk_total_space($target);
+        $free = @disk_free_space($target);
+        if (! is_numeric($total) || $total <= 0 || ! is_numeric($free)) {
+            return [
+                'total_gb' => 0.0,
+                'used_gb' => 0.0,
+                'free_gb' => 0.0,
+                'used_percent' => 0.0,
+            ];
+        }
+
+        $used = max(0.0, (float) $total - (float) $free);
+
+        return [
+            'total_gb' => round((float) $total / 1073741824, 1),
+            'used_gb' => round($used / 1073741824, 1),
+            'free_gb' => round((float) $free / 1073741824, 1),
+            'used_percent' => round(($used / (float) $total) * 100, 1),
+        ];
+    }
+
+    public function checkDiskUsage(): bool
+    {
+        if (! $this->isAlertEnabled()) {
+            return true;
+        }
+
+        $threshold = max(50, min(98, (int) config('wagateway.disk_alert_percent', 80)));
+        $stats = $this->getDiskStats();
+        if ($stats['total_gb'] <= 0 || $stats['used_percent'] < $threshold) {
+            return true;
+        }
+
+        if (! $this->canSendAlert('last_disk_alert_at')) {
+            return false;
+        }
+
+        $sent = $this->sendAlert(
+            title: "Peringatan Ruang Disk VPS: {$stats['used_percent']}% Terpakai",
+            severity: 'critical',
+            summary: "Penggunaan disk penyimpanan media sudah mencapai {$stats['used_percent']}% (ambang {$threshold}%). Segera pertimbangkan perluasan disk atau pemindahan arsip ke S3/Cloudflare R2.",
+            details: [
+                'Terpakai' => "{$stats['used_gb']} GB / {$stats['total_gb']} GB",
+                'Sisa Kosong' => "{$stats['free_gb']} GB",
+                'Path Dicek' => storage_path(),
+                'Waktu Deteksi' => now()->toDateTimeString(),
+            ],
+        );
+
+        if ($sent) {
+            SystemSetting::setValue('last_disk_alert_at', now()->toIso8601String());
+            \App\Models\AuditLog::record('system.disk_alert', null, $stats);
+        }
+
+        return false;
     }
 
     public function checkWorkerHealth(): bool

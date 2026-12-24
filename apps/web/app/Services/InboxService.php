@@ -196,10 +196,51 @@ class InboxService
         }
         $meta['edited'] = true;
         $meta['edited_at'] = now()->toIso8601String();
+        $history = is_array($meta['edit_history'] ?? null) ? $meta['edit_history'] : [];
+        if ($message->body !== null && $message->body !== '' && $message->body !== $trimmed) {
+            $history[] = [
+                'body' => $message->body,
+                'replaced_at' => $meta['edited_at'],
+            ];
+            $meta['edit_history'] = array_slice($history, -20);
+        }
 
         $message->update([
             'body' => $trimmed,
+            'is_edited' => true,
             'metadata' => $meta,
+        ]);
+    }
+
+    public function addInternalNote(Conversation $conversation, User $agent, string $text): Message
+    {
+        $trimmed = trim($text);
+        if ($trimmed === '') {
+            throw new InvalidArgumentException('Catatan internal tidak boleh kosong.');
+        }
+
+        return Message::query()->create([
+            'tenant_id' => $conversation->tenant_id,
+            'device_id' => $conversation->device_id,
+            'contact_id' => $conversation->contact_id,
+            'conversation_id' => $conversation->id,
+            'user_id' => $agent->id,
+            'direction' => 'outbound',
+            'phone_number' => $conversation->phone_number,
+            'sender_name' => $agent->name,
+            'type' => 'text',
+            'body' => $trimmed,
+            'status' => 'sent',
+            'is_internal_note' => true,
+            'source' => 'internal_note',
+            'sent_at' => now(),
+        ]);
+    }
+
+    public function markAsUnread(Conversation $conversation): void
+    {
+        $conversation->update([
+            'unread_count' => max(1, (int) $conversation->unread_count),
         ]);
     }
 

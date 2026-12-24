@@ -24,9 +24,12 @@ class Campaign extends Model
         'media_filename',
         'media_mime',
         'delay_seconds',
+        'jitter_max_sec',
         'simulate_typing',
         'status',
         'scheduled_at',
+        'send_window_start',
+        'send_window_end',
         'started_at',
         'completed_at',
         'total_recipients',
@@ -38,6 +41,7 @@ class Campaign extends Model
     {
         return [
             'delay_seconds' => 'integer',
+            'jitter_max_sec' => 'integer',
             'simulate_typing' => 'boolean',
             'scheduled_at' => 'datetime',
             'started_at' => 'datetime',

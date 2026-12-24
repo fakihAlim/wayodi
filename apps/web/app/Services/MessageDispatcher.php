@@ -47,6 +47,12 @@ class MessageDispatcher
         }
 
         $tenant = $device->tenant;
+        $source = (string) ($input['source'] ?? 'api');
+        $inferredType = strtolower((string) ($input['type'] ?? ''));
+        if ($inferredType === '') {
+            $inferredType = (($input['file'] ?? null) instanceof UploadedFile || ! empty($input['media_url'])) ? 'document' : 'text';
+        }
+        $this->quotaGuard->ensureCanSendMedia($tenant, $inferredType);
         $quotaReserved = $this->quotaGuard->reserveOutboundMessage($tenant);
 
         try {
@@ -128,9 +134,10 @@ class MessageDispatcher
 
             $delaySeconds = isset($options['delay_seconds']) ? max(0, min(3600, (int) $options['delay_seconds'])) : 0;
             $typingOverride = array_key_exists('typing', $options) ? (bool) $options['typing'] : null;
+            $queueName = (string) ($input['queue'] ?? $this->resolveQueueForSource($source));
 
             $pendingDispatch = SendWhatsAppMessageJob::dispatch($message->id, $typingOverride)
-                ->onQueue('wa-outbound');
+                ->onQueue($queueName);
 
             if ($delaySeconds > 0) {
                 $pendingDispatch->delay(now()->addSeconds($delaySeconds));
@@ -189,6 +196,11 @@ class MessageDispatcher
 
         $tenant = $device->tenant;
         $total = count($prepared);
+        $batchType = strtolower((string) ($prepared[0]['type'] ?? 'text'));
+        if ($sharedFile instanceof UploadedFile && $batchType === '') {
+            $batchType = 'document';
+        }
+        $this->quotaGuard->ensureCanSendMedia($tenant, $batchType);
         $quotaReserved = $this->quotaGuard->reserveOutboundBatch($tenant, $total);
         $createdCount = 0;
 
@@ -289,11 +301,12 @@ class MessageDispatcher
 
                 $createdCount++;
 
-                $delaySeconds = isset($options['delay_seconds']) ? max(0, min(3600, (int) $options['delay_seconds'])) : 0;
+                $delaySeconds = isset($options['delay_seconds']) ? max(0, min(86400, (int) $options['delay_seconds'])) : 0;
                 $typingOverride = array_key_exists('typing', $options) ? (bool) $options['typing'] : null;
+                $queueName = (string) ($input['queue'] ?? $this->resolveQueueForSource((string) ($input['source'] ?? 'broadcast')));
 
                 $pendingDispatch = SendWhatsAppMessageJob::dispatch($message->id, $typingOverride)
-                    ->onQueue('wa-outbound');
+                    ->onQueue($queueName);
 
                 if ($delaySeconds > 0) {
                     $pendingDispatch->delay($now->copy()->addSeconds($delaySeconds));
@@ -313,5 +326,14 @@ class MessageDispatcher
             }
             throw $e;
         }
+    }
+
+    public function resolveQueueForSource(string $source): string
+    {
+        return match ($source) {
+            'inbox', 'dashboard', 'api', 'autoreply' => 'wa-priority',
+            'broadcast', 'campaign' => 'wa-broadcast',
+            default => 'wa-outbound',
+        };
     }
 }

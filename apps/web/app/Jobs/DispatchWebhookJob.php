@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Device;
 use App\Models\WebhookDelivery;
+use App\Services\WebhookUrlGuard;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Http;
@@ -58,6 +59,19 @@ class DispatchWebhookJob implements ShouldQueue
             $this->existingDeliveryId = $delivery->id;
         } else {
             $delivery->update(['attempt' => $this->attempts()]);
+        }
+
+        $guard = WebhookUrlGuard::check(
+            (string) $device->webhook_url,
+            (bool) config('wagateway.allow_private_webhooks', false),
+        );
+        if (! $guard['allowed']) {
+            $delivery->update([
+                'http_status' => null,
+                'response_excerpt' => $guard['reason'] ?? 'URL webhook diblokir.',
+                'status' => 'failed',
+            ]);
+            return;
         }
 
         $jsonBody = json_encode($this->payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '{}';

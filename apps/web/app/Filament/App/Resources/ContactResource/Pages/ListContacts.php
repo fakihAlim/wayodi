@@ -25,6 +25,48 @@ class ListContacts extends ListRecords
 {
     protected static string $resource = ContactResource::class;
 
+    protected string $view = 'filament.app.pages.list-contacts';
+
+    public function setTab(string $tab): void
+    {
+        $this->activeTab = $tab;
+        $this->updatedActiveTab();
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    public function getContactCountsProperty(): array
+    {
+        $counts = ['all' => 0, 'auto_media' => 0, 'opted_out' => 0, 'verified' => 0];
+        /** @var Tenant|null $tenant */
+        $tenant = Filament::getTenant();
+        if (! $tenant) {
+            return $counts;
+        }
+
+        $q = Contact::query()->where('tenant_id', $tenant->id);
+        $counts['all'] = (clone $q)->count();
+        $counts['auto_media'] = (clone $q)->where('auto_download_media', true)->count();
+        $counts['opted_out'] = (clone $q)->where('is_opted_out', true)->count();
+        $counts['verified'] = (clone $q)->where('is_wa_registered', true)->count();
+
+        return $counts;
+    }
+
+    public function getTabs(): array
+    {
+        return [
+            'all' => \Filament\Schemas\Components\Tabs\Tab::make('Semua'),
+            'auto_media' => \Filament\Schemas\Components\Tabs\Tab::make('Auto Media')
+                ->modifyQueryUsing(fn (\Illuminate\Database\Eloquent\Builder $query) => $query->where('auto_download_media', true)),
+            'opted_out' => \Filament\Schemas\Components\Tabs\Tab::make('Opt-out')
+                ->modifyQueryUsing(fn (\Illuminate\Database\Eloquent\Builder $query) => $query->where('is_opted_out', true)),
+            'verified' => \Filament\Schemas\Components\Tabs\Tab::make('Aktif WA')
+                ->modifyQueryUsing(fn (\Illuminate\Database\Eloquent\Builder $query) => $query->where('is_wa_registered', true)),
+        ];
+    }
+
     protected function getHeaderActions(): array
     {
         return [

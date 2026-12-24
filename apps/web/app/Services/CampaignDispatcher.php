@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Models\Campaign;
 use App\Models\CampaignRecipient;
+use App\Models\Contact;
 use App\Models\Message;
+use Carbon\Carbon;
 use Throwable;
 
 class CampaignDispatcher
@@ -15,11 +17,38 @@ class CampaignDispatcher
     ) {
     }
 
+    public function isWithinSendWindow(Campaign $campaign, ?Carbon $now = null): bool
+    {
+        $start = trim((string) ($campaign->send_window_start ?? ''));
+        $end = trim((string) ($campaign->send_window_end ?? ''));
+        if ($start === '' || $end === '') {
+            return true;
+        }
+
+        $tz = (string) config('wagateway.display_timezone', 'Asia/Jakarta');
+        $local = ($now ?? now())->copy()->timezone($tz);
+        $hhmm = $local->format('H:i');
+
+        if ($start <= $end) {
+            return $hhmm >= $start && $hhmm <= $end;
+        }
+
+        // Overnight window (e.g. 22:00 - 06:00)
+        return $hhmm >= $start || $hhmm <= $end;
+    }
+
     public function dispatchCampaign(Campaign $campaign): void
     {
         $campaign->refresh();
 
         if (! in_array($campaign->status, ['draft', 'scheduled', 'paused'], true)) {
+            return;
+        }
+
+        if (! $this->isWithinSendWindow($campaign)) {
+            if ($campaign->status !== 'scheduled') {
+                $campaign->update(['status' => 'scheduled']);
+            }
             return;
         }
 
@@ -38,14 +67,43 @@ class CampaignDispatcher
         ]);
 
         $delayStep = max(1, (int) $campaign->delay_seconds);
-        $index = 0;
+        $jitterMax = max(0, (int) ($campaign->jitter_max_sec ?? 0));
+        $cumulativeDelay = 0;
 
         $campaign->recipients()
             ->where('status', 'pending')
             ->orderBy('id')
-            ->chunkById(100, function ($recipients) use ($campaign, $device, $delayStep, &$index): void {
+            ->chunkById(100, function ($recipients) use ($campaign, $device, $delayStep, $jitterMax, &$cumulativeDelay) {
+                // Re-check status so Pause/Cancel takes effect between chunks.
+                $freshStatus = Campaign::query()->whereKey($campaign->id)->value('status');
+                if ($freshStatus !== 'processing') {
+                    return false;
+                }
+
+                $phones = $recipients->pluck('phone_number')->filter()->unique()->values()->all();
+                $optedOutPhones = Contact::query()
+                    ->where('tenant_id', $campaign->tenant_id)
+                    ->where('is_opted_out', true)
+                    ->whereIn('phone_number', $phones)
+                    ->pluck('phone_number')
+                    ->flip();
+
+                /** @var array<int, array<string, mixed>> $batchItems */
+                $batchItems = [];
+                /** @var array<int, CampaignRecipient> $batchRecipients */
+                $batchRecipients = [];
+
                 /** @var CampaignRecipient $recipient */
                 foreach ($recipients as $recipient) {
+                    if ($optedOutPhones->has($recipient->phone_number)) {
+                        $recipient->update([
+                            'status' => 'skipped',
+                            'error_message' => 'Kontak telah opt-out (STOP / unsubscribe).',
+                            'processed_at' => now(),
+                        ]);
+                        continue;
+                    }
+
                     $variables = array_merge([
                         'nama' => $recipient->recipient_name ?: 'Pelanggan',
                         'name' => $recipient->recipient_name ?: 'Pelanggan',
@@ -56,34 +114,44 @@ class CampaignDispatcher
                         ? $this->renderer->render($campaign->message_template, $variables)
                         : null;
 
-                    try {
-                        $message = $this->messageDispatcher->queueOutbound($device, [
-                            'to' => $recipient->phone_number,
-                            'type' => $campaign->type,
-                            'text' => $renderedText,
-                            'media_url' => $campaign->media_url,
-                            'filename' => $campaign->media_filename,
-                            'source' => 'campaign',
+                    $jitter = $jitterMax > 0 ? random_int(0, $jitterMax) : 0;
+                    $batchItems[] = [
+                        'to' => $recipient->phone_number,
+                        'type' => $campaign->type,
+                        'text' => $renderedText,
+                        'media_url' => $campaign->media_url,
+                        'filename' => $campaign->media_filename,
+                        'source' => 'campaign',
+                        'campaign_id' => $campaign->id,
+                        'options' => [
+                            'delay_seconds' => min(86400, $cumulativeDelay),
+                            'typing' => $campaign->simulate_typing,
+                        ],
+                        'metadata' => [
                             'campaign_id' => $campaign->id,
-                            'options' => [
-                                'delay_seconds' => min(3600, $index * $delayStep),
-                                'typing' => $campaign->simulate_typing,
-                            ],
-                            'metadata' => [
-                                'campaign_id' => $campaign->id,
-                                'campaign_name' => $campaign->name,
-                                'recipient_id' => $recipient->id,
-                            ],
-                        ]);
+                            'campaign_name' => $campaign->name,
+                            'recipient_id' => $recipient->id,
+                        ],
+                    ];
+                    $batchRecipients[] = $recipient;
+                    $cumulativeDelay += $delayStep + $jitter;
+                }
 
+                if ($batchItems === []) {
+                    return;
+                }
+
+                try {
+                    $this->messageDispatcher->queueOutboundBatch($device, $batchItems);
+                    $now = now();
+                    foreach ($batchRecipients as $recipient) {
                         $recipient->update([
-                            'message_id' => $message->id,
                             'status' => 'queued',
-                            'processed_at' => now(),
+                            'processed_at' => $now,
                         ]);
-
-                        $index++;
-                    } catch (Throwable $e) {
+                    }
+                } catch (Throwable $e) {
+                    foreach ($batchRecipients as $recipient) {
                         $recipient->update([
                             'status' => 'failed',
                             'error_message' => $e->getMessage(),

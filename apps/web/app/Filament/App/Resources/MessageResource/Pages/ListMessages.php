@@ -48,6 +48,7 @@ class ListMessages extends ListRecords
             'read' => 0,
             'failed' => 0,
             'inbound' => 0,
+            'revoked_edited' => 0,
         ];
 
         /** @var Tenant|null $tenant */
@@ -76,6 +77,13 @@ class ListMessages extends ListRecords
             }
         }
 
+        $counts['revoked_edited'] = Message::query()
+            ->where('tenant_id', $tenant->id)
+            ->where(function (Builder $q): void {
+                $q->where('is_revoked', true)->orWhere('is_edited', true);
+            })
+            ->count();
+
         return $counts;
     }
 
@@ -95,6 +103,8 @@ class ListMessages extends ListRecords
                 ->modifyQueryUsing(fn (Builder $query) => $query->where('status', 'failed')),
             'inbound' => Tab::make('Pesan Masuk')
                 ->modifyQueryUsing(fn (Builder $query) => $query->where('direction', 'inbound')),
+            'revoked_edited' => Tab::make('Dihapus / Diedit')
+                ->modifyQueryUsing(fn (Builder $query) => $query->where(fn (Builder $q) => $q->where('is_revoked', true)->orWhere('is_edited', true))),
         ];
     }
 }

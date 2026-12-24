@@ -2,8 +2,11 @@
 
 namespace App\Filament\App\Pages;
 
+use App\Exceptions\QuotaExceededException;
+use App\Models\AuditLog;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\QuotaGuardService;
 use BackedEnum;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
@@ -50,6 +53,21 @@ class TeamAgents extends Page
 
         $user = User::query()->where('email', $validated['email'])->first();
 
+        $alreadyMember = $user && $tenant->users()->where('users.id', $user->id)->exists();
+        if (! $alreadyMember) {
+            try {
+                app(QuotaGuardService::class)->ensureCanAddCsAgent($tenant);
+            } catch (QuotaExceededException $e) {
+                Notification::make()
+                    ->title('Batas CS Agent Tercapai')
+                    ->body($e->getMessage())
+                    ->danger()
+                    ->send();
+
+                return;
+            }
+        }
+
         if (! $user) {
             if (empty($validated['password'])) {
                 $this->addError('password', 'Password minimal 8 karakter wajib diisi untuk akun CS baru.');
@@ -69,6 +87,7 @@ class TeamAgents extends Page
         $tenant->users()->syncWithoutDetaching([
             $user->id => ['role' => $validated['role']],
         ]);
+        AuditLog::record('agent.added', $user, ['email' => $user->email, 'role' => $validated['role']], $tenant->id);
 
         $this->reset(['name', 'email', 'password']);
         $this->role = 'agent';
@@ -93,6 +112,7 @@ class TeamAgents extends Page
         }
 
         $tenant->users()->detach($userId);
+        AuditLog::record('agent.removed', null, ['removed_user_id' => $userId], $tenant->id);
 
         Notification::make()
             ->title('CS Agent dihapus dari workspace')
