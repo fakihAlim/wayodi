@@ -8,6 +8,7 @@ use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Filament\Navigation\MenuItem;
+use Filament\Navigation\NavigationGroup;
 use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
@@ -33,7 +34,14 @@ class AppPanelProvider extends PanelProvider
             ->brandName(config('app.name', 'WA Gateway'))
             ->favicon(asset('favicon.svg'))
             ->font('Inter')
-            ->sidebarWidth('15.5rem')
+            ->sidebarWidth('15rem')
+            ->sidebarCollapsibleOnDesktop()
+            ->navigationGroups([
+                NavigationGroup::make('Harian'),
+                NavigationGroup::make('Otomasi'),
+                NavigationGroup::make('Perangkat & Tim'),
+                NavigationGroup::make('Developer')->collapsed(),
+            ])
             ->colors([
                 'primary' => Color::hex('#0e7490'),
             ])

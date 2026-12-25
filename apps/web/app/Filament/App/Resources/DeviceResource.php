@@ -29,13 +29,13 @@ class DeviceResource extends Resource
 
     protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-device-phone-mobile';
 
-    protected static ?string $navigationLabel = 'Perangkat WhatsApp';
+    protected static ?string $navigationLabel = 'Perangkat WA';
 
     protected static ?string $modelLabel = 'Perangkat';
 
     protected static ?string $pluralModelLabel = 'Perangkat WhatsApp';
 
-    protected static string | UnitEnum | null $navigationGroup = 'Operasional WA';
+    protected static string | UnitEnum | null $navigationGroup = 'Perangkat & Tim';
 
     protected static ?int $navigationSort = 1;
 

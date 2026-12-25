@@ -329,12 +329,75 @@
             flex-shrink: 0;
         }
 
+        .gc-more-wrap {
+            position: relative;
+            flex-shrink: 0;
+        }
+
+        .gc-more-menu {
+            position: absolute;
+            right: 0;
+            top: calc(100% + 6px);
+            min-width: 196px;
+            padding: 5px;
+            border-radius: 12px;
+            border: 1px solid var(--gc-border-strong);
+            background: var(--gc-card);
+            box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
+            z-index: 40;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .dark .gc-more-menu {
+            box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+        }
+
+        .gc-more-item {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 7px 10px;
+            border: none;
+            border-radius: 8px;
+            background: transparent;
+            color: var(--gc-ink);
+            font-size: 12px;
+            font-weight: 500;
+            text-align: left;
+            cursor: pointer;
+        }
+
+        .gc-more-item:hover {
+            background: var(--gc-hover);
+        }
+
+        .gc-more-item.active {
+            background: var(--gc-accent-soft);
+            color: var(--gc-accent-ink);
+            font-weight: 600;
+        }
+
+        .gc-label-strip {
+            padding: 5px 16px;
+            border-bottom: 1px solid var(--gc-border);
+            background: var(--gc-muted-bg);
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+
         .gc-toolbar {
-            padding: 9px 16px;
+            padding: 7px 16px;
             border-bottom: 1px solid var(--gc-border);
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 8px;
             flex-shrink: 0;
             min-width: 0;
         }
@@ -821,9 +884,17 @@
                     <header class="gc-head">
                         <div class="gc-head-id">
                             <div class="gc-head-name">
+                                @if ($active->is_pinned) <span title="Chat disematkan">&#128204;</span> @endif
+                                @if ($active->is_muted) <span title="Notifikasi dibisukan">&#128263;</span> @endif
                                 <span>{{ $activeName }}</span>
                                 @if ($active->is_group)
                                     <span class="gw-badge gw-badge-info">GRUP</span>
+                                @endif
+                                @if ($active->auto_download_media)
+                                    <span class="gw-badge gw-badge-ok" title="Auto download & simpan permanen aktif">Auto Media</span>
+                                @endif
+                                @if ($active->is_archived)
+                                    <span class="gw-badge gw-badge-warn">ARSIP</span>
                                 @endif
                             </div>
                             <div class="gc-head-sub">
@@ -831,33 +902,8 @@
                             </div>
                         </div>
 
-                        <div class="gc-head-actions" style="flex-wrap: wrap; justify-content: flex-end;">
-                            <button type="button" wire:click="togglePin" class="gc-pill-btn {{ $active->is_pinned ? 'active' : '' }}" title="Sematkan chat">
-                                {{ $active->is_pinned ? 'Unpin' : 'Pin' }}
-                            </button>
-                            <button type="button" wire:click="toggleMute" class="gc-pill-btn {{ $active->is_muted ? 'active' : '' }}" title="Bisukan notifikasi">
-                                {{ $active->is_muted ? 'Unmute' : 'Mute' }}
-                            </button>
-                            <button type="button" wire:click="toggleArchive" class="gc-pill-btn {{ $active->is_archived ? 'active' : '' }}" title="Arsipkan chat">
-                                {{ $active->is_archived ? 'Unarchive' : 'Arsip' }}
-                            </button>
-                            <button type="button" wire:click="markUnread" class="gc-pill-btn" title="Tandai belum dibaca">
-                                Unread
-                            </button>
-                            <button
-                                type="button"
-                                wire:click="toggleAutoDownloadMedia"
-                                class="gc-pill-btn {{ $active->auto_download_media ? 'active' : '' }}"
-                                title="Otomatis download &amp; simpan permanen semua media dari chat ini (termasuk file besar &amp; sync riwayat)"
-                            >
-                                {{ $active->auto_download_media ? 'Auto Media: ON' : 'Auto Media' }}
-                            </button>
-                            @if (! $active->is_group)
-                                <button type="button" wire:click="toggleEditContactPanel" class="gc-pill-btn {{ $showEditContactPanel ? 'active' : '' }}" title="Simpan atau ubah nama di Buku Kontak">
-                                    {{ $active->contact_id ? 'Ubah Nama' : 'Simpan Kontak' }}
-                                </button>
-                            @endif
-                            <select class="gc-pill-select" style="flex: 0 0 auto; max-width: 150px;" wire:change="assignAgent($event.target.value)">
+                        <div class="gc-head-actions">
+                            <select class="gc-pill-select" style="flex: 0 0 auto; max-width: 148px;" wire:change="assignAgent($event.target.value)">
                                 <option value="">Belum ada CS</option>
                                 @foreach ($this->agents as $agent)
                                     <option value="{{ $agent->id }}" @selected($active->assigned_user_id === $agent->id)>
@@ -865,11 +911,56 @@
                                     </option>
                                 @endforeach
                             </select>
+
                             <select class="gc-pill-select" style="flex: 0 0 auto;" wire:change="changeStatus($event.target.value)">
                                 <option value="open" @selected($active->status === 'open')>Open</option>
                                 <option value="pending" @selected($active->status === 'pending')>Pending</option>
                                 <option value="resolved" @selected($active->status === 'resolved')>Selesai</option>
                             </select>
+
+                            <div class="gc-more-wrap" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
+                                <button
+                                    type="button"
+                                    @click="open = !open"
+                                    class="gc-pill-btn"
+                                    :class="{ 'active': open }"
+                                    style="padding: 5px 10px;"
+                                    title="Aksi lainnya (Pin, Mute, Arsip, Auto Media, Kontak)"
+                                    aria-label="Aksi percakapan lainnya"
+                                >
+                                    &ctdot;
+                                </button>
+
+                                <div x-show="open" x-cloak x-transition.opacity.duration.120ms class="gc-more-menu">
+                                    <button type="button" wire:click="togglePin" @click="open = false" class="gc-more-item {{ $active->is_pinned ? 'active' : '' }}">
+                                        <span>{{ $active->is_pinned ? 'Lepas Sematan (Unpin)' : 'Sematkan Chat (Pin)' }}</span>
+                                        <span>&#128204;</span>
+                                    </button>
+                                    <button type="button" wire:click="toggleMute" @click="open = false" class="gc-more-item {{ $active->is_muted ? 'active' : '' }}">
+                                        <span>{{ $active->is_muted ? 'Bunyikan Notifikasi' : 'Bisukan Notifikasi' }}</span>
+                                        <span>{{ $active->is_muted ? '🔔' : '🔇' }}</span>
+                                    </button>
+                                    <button type="button" wire:click="toggleArchive" @click="open = false" class="gc-more-item {{ $active->is_archived ? 'active' : '' }}">
+                                        <span>{{ $active->is_archived ? 'Keluarkan dari Arsip' : 'Arsipkan Chat' }}</span>
+                                        <span>&#128451;</span>
+                                    </button>
+                                    <button type="button" wire:click="markUnread" @click="open = false" class="gc-more-item">
+                                        <span>Tandai Belum Dibaca</span>
+                                        <span>&#9679;</span>
+                                    </button>
+                                    <button type="button" wire:click="toggleAutoDownloadMedia" @click="open = false" class="gc-more-item {{ $active->auto_download_media ? 'active' : '' }}">
+                                        <span>Auto Download Media</span>
+                                        <strong>{{ $active->auto_download_media ? 'ON' : 'OFF' }}</strong>
+                                    </button>
+                                    @if (! $active->is_group)
+                                        <div style="height: 1px; background: var(--gc-border); margin: 3px 4px;"></div>
+                                        <button type="button" wire:click="toggleEditContactPanel" @click="open = false" class="gc-more-item {{ $showEditContactPanel ? 'active' : '' }}">
+                                            <span>{{ $active->contact_id ? 'Ubah Nama Kontak' : 'Simpan ke Kontak' }}</span>
+                                            <span>&#9998;</span>
+                                        </button>
+                                    @endif
+                                </div>
+                            </div>
                         </div>
                     </header>
 
@@ -882,8 +973,8 @@
                         </form>
                     @endif
 
-                    <div class="gc-toolbar" style="flex-wrap: wrap; gap: 6px 8px;">
-                        <div class="gc-search" style="flex: 1; min-width: 150px;">
+                    <div class="gc-toolbar" x-data="{ showLabelInput: false }">
+                        <div class="gc-search" style="flex: 1; min-width: 120px;">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--gc-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
                                 <circle cx="11" cy="11" r="8"></circle>
                                 <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
@@ -896,8 +987,8 @@
                         </label>
                         @if ($mediaOnly)
                             <select class="gc-pill-select" style="flex: 0 0 auto; padding: 3px 8px;" wire:model.live="mediaTypeFilter">
-                                <option value="all">Semua media</option>
-                                <option value="image">Foto/Stiker</option>
+                                <option value="all">Semua</option>
+                                <option value="image">Foto</option>
                                 <option value="video">Video</option>
                                 <option value="audio">Audio</option>
                                 <option value="document">Dokumen</option>
@@ -907,16 +998,11 @@
                             <input type="checkbox" wire:model.live="revokedOrEditedOnly" />
                             <span>Hapus/Edit</span>
                         </label>
-                        <form wire:submit="addLabel" style="display: inline-flex; align-items: center; gap: 4px;">
-                            <input type="text" wire:model="newLabel" class="gc-compose-input" style="width: 105px; padding: 3px 9px; font-size: 11.5px;" placeholder="+ Label" />
-                        </form>
-                        @if (is_array($active->labels) && $active->labels !== [])
-                            @foreach ($active->labels as $lbl)
-                                <button type="button" wire:click="removeLabel('{{ $lbl }}')" class="gc-act" title="Hapus label">{{ $lbl }} &times;</button>
-                            @endforeach
-                        @endif
+                        <button type="button" @click="showLabelInput = !showLabelInput" class="gc-pill-btn" :class="{ 'active': showLabelInput }" style="padding: 4px 9px; font-size: 11.5px;" title="Tambah label percakapan">
+                            + Label
+                        </button>
                         <div style="display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;">
-                            <select class="gc-pill-select" style="flex: 0 0 auto; padding: 4px 8px;" wire:model="syncHistoryCount" title="Jumlah pesan lama yang diminta">
+                            <select class="gc-pill-select" style="flex: 0 0 auto; padding: 4px 7px; font-size: 11.5px;" wire:model="syncHistoryCount" title="Jumlah pesan lama yang diminta">
                                 <option value="50">50</option>
                                 <option value="100">100</option>
                                 <option value="200">200</option>
@@ -927,19 +1013,34 @@
                                 wire:loading.attr="disabled"
                                 wire:target="syncChatHistory"
                                 class="gc-pill-btn"
+                                style="padding: 4px 10px; font-size: 11.5px;"
                                 title="Tarik pesan lebih lama dari HP untuk kontak/chat yang sedang dibuka"
                             >
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;">
                                     <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
                                     <path d="M3 3v5h5"></path>
                                     <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
                                     <path d="M16 16h5v5"></path>
                                 </svg>
-                                <span wire:loading.remove wire:target="syncChatHistory">Sync Pesan</span>
+                                <span wire:loading.remove wire:target="syncChatHistory">Sync</span>
                                 <span wire:loading wire:target="syncChatHistory">Meminta...</span>
                             </button>
                         </div>
+
+                        <form x-show="showLabelInput" x-cloak @submit="showLabelInput = false" wire:submit="addLabel" style="display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;">
+                            <input type="text" wire:model="newLabel" class="gc-compose-input" style="width: 112px; padding: 4px 9px; font-size: 11.5px;" placeholder="Nama label..." />
+                            <button type="submit" class="gc-send" style="padding: 4px 9px; font-size: 11.5px;">Tambah</button>
+                        </form>
                     </div>
+
+                    @if (is_array($active->labels) && $active->labels !== [])
+                        <div class="gc-label-strip">
+                            <span style="font-size: 11px; color: var(--gc-muted); font-weight: 600;">Label:</span>
+                            @foreach ($active->labels as $lbl)
+                                <button type="button" wire:click="removeLabel('{{ $lbl }}')" class="gc-act" title="Klik untuk hapus label">{{ $lbl }} &times;</button>
+                            @endforeach
+                        </div>
+                    @endif
 
                     <div
                         class="gc-thread-frame"

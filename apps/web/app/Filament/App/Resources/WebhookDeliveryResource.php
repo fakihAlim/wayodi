@@ -8,6 +8,7 @@ use App\Models\WebhookDelivery;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
+use Filament\Facades\Filament;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
@@ -22,7 +23,7 @@ class WebhookDeliveryResource extends Resource
 {
     protected static ?string $model = WebhookDelivery::class;
 
-    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-bolt';
+    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-arrow-up-right';
 
     protected static ?string $navigationLabel = 'Log Webhook';
 
@@ -30,9 +31,30 @@ class WebhookDeliveryResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Log Pengiriman Webhook';
 
-    protected static string | UnitEnum | null $navigationGroup = 'Integrasi & API';
+    protected static string | UnitEnum | null $navigationGroup = 'Developer';
 
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 3;
+
+    public static function getNavigationBadge(): ?string
+    {
+        $tenant = Filament::getTenant();
+        if (! $tenant) {
+            return null;
+        }
+
+        $failed = WebhookDelivery::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('status', 'failed')
+            ->where('created_at', '>=', now()->startOfDay())
+            ->count();
+
+        return $failed > 0 ? ($failed > 99 ? '99+' : (string) $failed) : null;
+    }
+
+    public static function getNavigationBadgeColor(): ?string
+    {
+        return 'danger';
+    }
 
     public static function infolist(Schema $schema): Schema
     {
@@ -61,6 +83,8 @@ class WebhookDeliveryResource extends Resource
     {
         return $table
             ->defaultSort('created_at', 'desc')
+            ->defaultPaginationPageOption(25)
+            ->paginationPageOptions([15, 25, 50])
             ->columns([
                 TextColumn::make('created_at')
                     ->label('Waktu')

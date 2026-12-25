@@ -38,15 +38,15 @@ class ContactResource extends Resource
 
     protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-users';
 
-    protected static ?string $navigationLabel = 'Daftar Kontak';
+    protected static ?string $navigationLabel = 'Kontak';
 
     protected static ?string $modelLabel = 'Kontak';
 
     protected static ?string $pluralModelLabel = 'Daftar Kontak';
 
-    protected static string | UnitEnum | null $navigationGroup = 'Buku Kontak';
+    protected static string | UnitEnum | null $navigationGroup = 'Harian';
 
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 4;
 
     public static function form(Schema $schema): Schema
     {

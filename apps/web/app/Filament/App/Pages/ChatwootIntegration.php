@@ -3,6 +3,7 @@
 namespace App\Filament\App\Pages;
 
 use App\Models\Device;
+use App\Models\SystemSetting;
 use App\Models\Tenant;
 use App\Services\ChatwootService;
 use BackedEnum;
@@ -16,11 +17,11 @@ class ChatwootIntegration extends Page
 {
     protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-chat-bubble-left-right';
 
-    protected static ?string $navigationLabel = 'Integrasi Chatwoot';
+    protected static ?string $navigationLabel = 'Chatwoot';
 
     protected static ?string $title = 'Integrasi Chatwoot (Two-Way Sync)';
 
-    protected static string | UnitEnum | null $navigationGroup = 'Integrasi & API';
+    protected static string | UnitEnum | null $navigationGroup = 'Developer';
 
     protected static ?int $navigationSort = 4;
 
@@ -52,6 +53,12 @@ class ChatwootIntegration extends Page
                 $this->loadDeviceConfig($chatwoot);
             }
         }
+    }
+
+    public function selectDevice(string $id, ChatwootService $chatwoot): void
+    {
+        $this->deviceId = $id;
+        $this->loadDeviceConfig($chatwoot);
     }
 
     public function updatedDeviceId(ChatwootService $chatwoot): void
@@ -132,7 +139,30 @@ class ChatwootIntegration extends Page
             return collect();
         }
 
-        return Device::query()->where('tenant_id', $tenant->id)->get();
+        return Device::query()->where('tenant_id', $tenant->id)->orderBy('name')->get();
+    }
+
+    /**
+     * @return array<string, bool>
+     */
+    public function getDeviceEnabledMapProperty(): array
+    {
+        $devices = $this->getDevicesProperty();
+        if ($devices->isEmpty()) {
+            return [];
+        }
+
+        $keys = $devices->map(fn (Device $d): string => "chatwoot:{$d->id}")->all();
+        $rows = SystemSetting::query()->whereIn('key', $keys)->pluck('value', 'key');
+
+        $map = [];
+        foreach ($devices as $dev) {
+            $raw = $rows->get("chatwoot:{$dev->id}");
+            $decoded = is_string($raw) ? json_decode($raw, true) : null;
+            $map[$dev->id] = (bool) ($decoded['enabled'] ?? false);
+        }
+
+        return $map;
     }
 
     public function getWebhookUrlProperty(): string

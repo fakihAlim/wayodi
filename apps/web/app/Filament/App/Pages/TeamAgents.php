@@ -19,15 +19,17 @@ class TeamAgents extends Page
 {
     protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-user-group';
 
-    protected static ?string $navigationLabel = 'CS Agents';
+    protected static ?string $navigationLabel = 'Tim CS';
 
-    protected static ?string $title = 'Manajemen CS Agent (Multi-Agent Inbox)';
+    protected static ?string $title = 'Tim CS & Akses Inbox';
 
-    protected static string | UnitEnum | null $navigationGroup = 'Tim & CS';
+    protected static string | UnitEnum | null $navigationGroup = 'Perangkat & Tim';
 
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 2;
 
     protected string $view = 'filament.app.pages.team-agents';
+
+    public string $search = '';
 
     public string $name = '';
 
@@ -127,7 +129,41 @@ class TeamAgents extends Page
             return collect();
         }
 
-        return $tenant->users()->orderBy('users.name')->get();
+        $query = $tenant->users()->orderBy('users.name');
+        $term = trim($this->search);
+        if ($term !== '') {
+            $query->where(function ($q) use ($term): void {
+                $q->where('users.name', 'like', "%{$term}%")
+                    ->orWhere('users.email', 'like', "%{$term}%");
+            });
+        }
+
+        return $query->get();
+    }
+
+    /**
+     * @return array{used: int, max: ?int, label: string, isFull: bool}
+     */
+    public function getAgentQuotaProperty(): array
+    {
+        $tenant = $this->getTenant();
+        if (! $tenant) {
+            return ['used' => 0, 'max' => null, 'label' => '0 CS', 'isFull' => false];
+        }
+
+        $used = (int) $tenant->users()->where('users.id', '!=', $tenant->owner_id)->count();
+        $plan = $tenant->subscription()->with('plan')->first()?->plan;
+        $rawMax = ($plan && $plan->slug !== 'internal-unlimited')
+            ? data_get($plan->features, 'max_cs_agents')
+            : null;
+        $max = $rawMax === null ? null : max(0, (int) $rawMax);
+
+        return [
+            'used' => $used,
+            'max' => $max,
+            'label' => $max === null ? "{$used} CS · Unlimited" : "{$used} / {$max} CS",
+            'isFull' => $max !== null && $used >= $max,
+        ];
     }
 
     protected function getTenant(): ?Tenant

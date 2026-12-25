@@ -32,15 +32,15 @@ class CampaignResource extends Resource
 
     protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-calendar-days';
 
-    protected static ?string $navigationLabel = 'Campaign Terjadwal';
+    protected static ?string $navigationLabel = 'Campaign';
 
     protected static ?string $modelLabel = 'Campaign';
 
     protected static ?string $pluralModelLabel = 'Campaign Terjadwal';
 
-    protected static string | UnitEnum | null $navigationGroup = 'Operasional WA';
+    protected static string | UnitEnum | null $navigationGroup = 'Otomasi';
 
-    protected static ?int $navigationSort = 5;
+    protected static ?int $navigationSort = 2;
 
     public static function form(Schema $schema): Schema
     {

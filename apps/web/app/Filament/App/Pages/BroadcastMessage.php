@@ -26,13 +26,13 @@ class BroadcastMessage extends Page
 
     protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-megaphone';
 
-    protected static ?string $navigationLabel = 'Broadcast Massal';
+    protected static ?string $navigationLabel = 'Broadcast';
 
     protected static ?string $title = 'Kirim Pesan WhatsApp Massal (Broadcast)';
 
-    protected static string | UnitEnum | null $navigationGroup = 'Operasional WA';
+    protected static string | UnitEnum | null $navigationGroup = 'Otomasi';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 1;
 
     protected string $view = 'filament.app.pages.broadcast-message';
 

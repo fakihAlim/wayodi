@@ -23,13 +23,13 @@ class SendTestMessage extends Page
 
     protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-paper-airplane';
 
-    protected static ?string $navigationLabel = 'Kirim Pesan Manual';
+    protected static ?string $navigationLabel = 'Kirim Pesan';
 
     protected static ?string $title = 'Kirim Pesan Manual / Uji Coba';
 
-    protected static string | UnitEnum | null $navigationGroup = 'Operasional WA';
+    protected static string | UnitEnum | null $navigationGroup = 'Harian';
 
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 2;
 
     protected string $view = 'filament.app.pages.send-test-message';
 

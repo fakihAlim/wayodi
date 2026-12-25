@@ -18,15 +18,17 @@ class Billing extends Page
 {
     protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-credit-card';
 
-    protected static ?string $navigationLabel = 'Paket & Billing';
+    protected static ?string $navigationLabel = 'Paket Aktif';
 
-    protected static ?string $title = 'Paket Langganan & Pembayaran (Xendit)';
+    protected static ?string $title = 'Paket Aktif & Kuota';
 
-    protected static string | UnitEnum | null $navigationGroup = 'Pengaturan';
+    protected static string | UnitEnum | null $navigationGroup = 'Perangkat & Tim';
 
-    protected static ?int $navigationSort = 10;
+    protected static ?int $navigationSort = 3;
 
     protected string $view = 'filament.app.pages.billing';
+
+    public string $activeTab = 'summary';
 
     public function subscribe(int $planId, BillingService $billing): void
     {

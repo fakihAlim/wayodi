@@ -30,9 +30,29 @@ class SharedInbox extends Page
 
     protected static ?string $title = 'Shared Inbox & Multi-CS Agent';
 
-    protected static string | UnitEnum | null $navigationGroup = 'Operasional WA';
+    protected static string | UnitEnum | null $navigationGroup = 'Harian';
 
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 1;
+
+    public static function getNavigationBadge(): ?string
+    {
+        $tenant = Filament::getTenant();
+        if (! $tenant) {
+            return null;
+        }
+
+        $unread = (int) Conversation::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('is_archived', false)
+            ->sum('unread_count');
+
+        return $unread > 0 ? ($unread > 99 ? '99+' : (string) $unread) : null;
+    }
+
+    public static function getNavigationBadgeColor(): ?string
+    {
+        return 'primary';
+    }
 
     protected string $view = 'filament.app.pages.shared-inbox';
 

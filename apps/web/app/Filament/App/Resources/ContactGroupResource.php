@@ -24,15 +24,15 @@ class ContactGroupResource extends Resource
 
     protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-tag';
 
-    protected static ?string $navigationLabel = 'Grup / Label Kontak';
+    protected static ?string $navigationLabel = 'Grup Kontak';
 
     protected static ?string $modelLabel = 'Grup Kontak';
 
     protected static ?string $pluralModelLabel = 'Grup Kontak';
 
-    protected static string | UnitEnum | null $navigationGroup = 'Buku Kontak';
+    protected static string | UnitEnum | null $navigationGroup = 'Harian';
 
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 5;
 
     public static function form(Schema $schema): Schema
     {

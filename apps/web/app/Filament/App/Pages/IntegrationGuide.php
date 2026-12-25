@@ -14,11 +14,11 @@ class IntegrationGuide extends Page
 {
     protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-puzzle-piece';
 
-    protected static ?string $navigationLabel = 'Panduan Integrasi';
+    protected static ?string $navigationLabel = 'Contoh Kode';
 
-    protected static ?string $title = 'Panduan Integrasi ke Sistem Eksternal';
+    protected static ?string $title = 'Contoh Kode Integrasi';
 
-    protected static string | UnitEnum | null $navigationGroup = 'Integrasi & API';
+    protected static string | UnitEnum | null $navigationGroup = 'Developer';
 
     protected static ?int $navigationSort = 2;
 

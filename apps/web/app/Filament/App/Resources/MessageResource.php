@@ -25,17 +25,39 @@ class MessageResource extends Resource
 {
     protected static ?string $model = Message::class;
 
-    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-chat-bubble-left-right';
+    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-clock';
 
-    protected static ?string $navigationLabel = 'Status Pengiriman';
+    protected static ?string $navigationLabel = 'Riwayat Pesan';
 
     protected static ?string $modelLabel = 'Pesan';
 
     protected static ?string $pluralModelLabel = 'Status & Riwayat Pengiriman';
 
-    protected static string | UnitEnum | null $navigationGroup = 'Operasional WA';
+    protected static string | UnitEnum | null $navigationGroup = 'Harian';
 
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 3;
+
+    public static function getNavigationBadge(): ?string
+    {
+        $tenant = Filament::getTenant();
+        if (! $tenant) {
+            return null;
+        }
+
+        $failed = Message::query()
+            ->where('tenant_id', $tenant->id)
+            ->where('direction', 'outbound')
+            ->where('status', 'failed')
+            ->where('created_at', '>=', now()->startOfDay())
+            ->count();
+
+        return $failed > 0 ? ($failed > 99 ? '99+' : (string) $failed) : null;
+    }
+
+    public static function getNavigationBadgeColor(): ?string
+    {
+        return 'danger';
+    }
 
     public static function infolist(Schema $schema): Schema
     {

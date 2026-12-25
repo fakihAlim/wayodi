@@ -27,15 +27,15 @@ class AutoReplyRuleResource extends Resource
 
     protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-bolt';
 
-    protected static ?string $navigationLabel = 'Autoreply & Sheets';
+    protected static ?string $navigationLabel = 'Autoreply';
 
     protected static ?string $modelLabel = 'Aturan Autoreply';
 
     protected static ?string $pluralModelLabel = 'Autoreply Keyword & Google Sheets';
 
-    protected static string | UnitEnum | null $navigationGroup = 'Operasional WA';
+    protected static string | UnitEnum | null $navigationGroup = 'Otomasi';
 
-    protected static ?int $navigationSort = 6;
+    protected static ?int $navigationSort = 3;
 
     public static function form(Schema $schema): Schema
     {
