@@ -44,4 +44,15 @@ class Plan extends Model
     {
         return (bool) data_get($this->features, $feature, false);
     }
+
+    public function shouldAppendWatermark(): bool
+    {
+        if ($this->slug === 'watermark') {
+            return true;
+        }
+
+        $features = is_array($this->features) ? $this->features : [];
+
+        return array_key_exists('remove_watermark', $features) && ! (bool) $features['remove_watermark'];
+    }
 }

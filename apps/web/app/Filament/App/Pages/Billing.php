@@ -47,6 +47,15 @@ class Billing extends Page
 
         try {
             if ((int) $plan->price_monthly === 0) {
+                if ((bool) config('wagateway.require_admin_approval', true)) {
+                    Notification::make()
+                        ->title('Perubahan paket melalui Super Admin')
+                        ->body('Saat ini paket ditetapkan oleh Super Admin setelah verifikasi. Hubungi administrator untuk mengubah paket.')
+                        ->warning()
+                        ->send();
+                    return;
+                }
+
                 $billing->activateFreePlan($tenant, $plan);
                 Notification::make()
                     ->title("Paket {$plan->name} aktif")

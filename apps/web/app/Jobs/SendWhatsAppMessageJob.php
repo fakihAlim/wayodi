@@ -29,7 +29,7 @@ class SendWhatsAppMessageJob implements ShouldQueue
     {
         /** @var Message|null $message */
         $message = Message::query()
-            ->with(['device.waNode', 'tenant'])
+            ->with(['device.waNode', 'tenant.subscription.plan'])
             ->find($this->messageId);
 
         if (! $message || ! in_array($message->status, ['queued', 'processing'], true)) {
@@ -119,14 +119,30 @@ class SendWhatsAppMessageJob implements ShouldQueue
                 $payload['media_url'] = $message->media_url;
             }
 
+            $plan = $message->tenant?->subscription?->plan;
+            $watermarked = false;
+            if ($plan && $plan->shouldAppendWatermark()) {
+                $suffix = (string) config('wagateway.watermark_text', 'Send by wa.yodi.my.id');
+                $updatedText = self::applyWatermarkIfNeeded((string) ($payload['text'] ?? ''), (string) ($payload['type'] ?? 'text'), $suffix);
+                if ($updatedText !== (string) ($payload['text'] ?? '')) {
+                    $payload['text'] = $updatedText;
+                    $watermarked = true;
+                    $meta['watermarked'] = true;
+                }
+            }
+
             $result = $engine->sendMessage($device, $payload);
 
-            $message->update([
+            $updateData = [
                 'status' => 'sent',
                 'wa_message_id' => $result['wa_message_id'] ?? null,
                 'sent_at' => now(),
                 'error_message' => null,
-            ]);
+            ];
+            if ($watermarked) {
+                $updateData['metadata'] = $meta;
+            }
+            $message->update($updateData);
 
             app(\App\Services\ChatwootService::class)->mirrorMessage($device, $message);
 
@@ -182,5 +198,28 @@ class SendWhatsAppMessageJob implements ShouldQueue
                 messageId: $message->id,
             )->onQueue('webhooks');
         }
+    }
+
+    public static function applyWatermarkIfNeeded(string $text, string $type, string $suffix = 'Send by wa.yodi.my.id'): string
+    {
+        $cleanSuffix = trim($suffix);
+        if ($cleanSuffix === '') {
+            return $text;
+        }
+
+        if (! in_array(strtolower($type), ['text', 'image', 'video', 'document'], true)) {
+            return $text;
+        }
+
+        $trimmed = rtrim($text);
+        if ($trimmed === '') {
+            return $cleanSuffix;
+        }
+
+        if (str_ends_with(strtolower($trimmed), strtolower($cleanSuffix))) {
+            return $text;
+        }
+
+        return $trimmed . "\n\n" . $cleanSuffix;
     }
 }

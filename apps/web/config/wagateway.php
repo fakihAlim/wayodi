@@ -8,7 +8,9 @@ return [
     | Pada Fase 1 (pemakaian pribadi), biarkan false agar orang luar tidak bisa
     | mendaftar sendiri. Saat masuk Fase 2 (komersialisasi SaaS), ubah ke true.
     */
-    'registration_enabled' => env('SAAS_REGISTRATION_ENABLED', false),
+    'registration_enabled' => env('SAAS_REGISTRATION_ENABLED', true),
+    'require_admin_approval' => (bool) env('SAAS_REQUIRE_ADMIN_APPROVAL', true),
+    'watermark_text' => env('WA_WATERMARK_TEXT', 'Send by wa.yodi.my.id'),
 
     /*
     |--------------------------------------------------------------------------

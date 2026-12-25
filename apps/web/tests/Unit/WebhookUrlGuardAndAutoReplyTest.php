@@ -2,6 +2,8 @@
 
 namespace Tests\Unit;
 
+use App\Jobs\SendWhatsAppMessageJob;
+use App\Models\Plan;
 use App\Services\AutoReplyService;
 use App\Services\WebhookUrlGuard;
 use PHPUnit\Framework\TestCase;
@@ -51,5 +53,31 @@ class WebhookUrlGuardAndAutoReplyTest extends TestCase
 
         $this->assertTrue(AutoReplyService::matchesRule('invoice 2026-01', 'regex', 'invoice\s+\d{4}'));
         $this->assertFalse(AutoReplyService::matchesRule('hello', 'regex', '/[invalid/'));
+    }
+
+    public function test_watermark_plan_and_message_suffix(): void
+    {
+        $watermarkPlan = new Plan(['slug' => 'watermark', 'features' => ['remove_watermark' => false]]);
+        $unlimitedPlan = new Plan(['slug' => 'unlimited', 'features' => ['remove_watermark' => true]]);
+
+        $this->assertTrue($watermarkPlan->shouldAppendWatermark());
+        $this->assertFalse($unlimitedPlan->shouldAppendWatermark());
+
+        $this->assertSame(
+            "Halo dunia\n\nSend by wa.yodi.my.id",
+            SendWhatsAppMessageJob::applyWatermarkIfNeeded('Halo dunia', 'text'),
+        );
+        $this->assertSame(
+            'Send by wa.yodi.my.id',
+            SendWhatsAppMessageJob::applyWatermarkIfNeeded('', 'image'),
+        );
+        $this->assertSame(
+            "Sudah ada\n\nSend by wa.yodi.my.id",
+            SendWhatsAppMessageJob::applyWatermarkIfNeeded("Sudah ada\n\nSend by wa.yodi.my.id", 'text'),
+        );
+        $this->assertSame(
+            'caption',
+            SendWhatsAppMessageJob::applyWatermarkIfNeeded('caption', 'sticker'),
+        );
     }
 }

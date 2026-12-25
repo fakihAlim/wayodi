@@ -14,7 +14,7 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        // 1. Seed Paket Internal Unlimited (Fase 1) + Paket Publik Siap SaaS (Fase 2)
+        // 1. Seed Paket Internal Unlimited (Owner) + 2 Paket Publik Aktif (Unlimited & Watermark)
         $internalPlan = Plan::query()->updateOrCreate(
             ['slug' => 'internal-unlimited'],
             [
@@ -24,13 +24,14 @@ class DatabaseSeeder extends Seeder
                 'max_devices' => null,
                 'monthly_message_limit' => null,
                 'max_contacts' => null,
-                'media_retention_days' => 14,
+                'media_retention_days' => 0,
                 'features' => [
                     'webhook' => true,
                     'media_send' => true,
                     'number_check' => true,
                     'csv_import' => true,
                     'autoreply_spreadsheet' => true,
+                    'remove_watermark' => true,
                     'max_cs_agents' => null,
                 ],
                 'is_public' => false,
@@ -39,74 +40,23 @@ class DatabaseSeeder extends Seeder
         );
 
         Plan::query()->updateOrCreate(
-            ['slug' => 'free'],
+            ['slug' => 'unlimited'],
             [
-                'name' => 'Free',
-                'description' => 'Text Only • 1.000 pesan/bulan, personal, grup, jadwal, autoreply, webhook & API.',
+                'name' => 'Unlimited',
+                'description' => 'Akses penuh tanpa batas pesan dan tanpa watermark.',
                 'price_monthly' => 0,
-                'max_devices' => 1,
-                'monthly_message_limit' => 1000,
-                'max_contacts' => 1000,
-                'media_retention_days' => 3,
+                'max_devices' => null,
+                'monthly_message_limit' => null,
+                'max_contacts' => null,
+                'media_retention_days' => 0,
                 'features' => [
                     'webhook' => true,
-                    'media_send' => false,
-                    'number_check' => true,
-                    'csv_import' => true,
-                    'autoreply_spreadsheet' => false,
-                    'remove_watermark' => false,
-                    'device_notification' => false,
-                    'max_cs_agents' => 0,
-                ],
-                'is_public' => true,
-                'is_active' => true,
-            ],
-        );
-
-        Plan::query()->updateOrCreate(
-            ['slug' => 'lite'],
-            [
-                'name' => 'Lite',
-                'description' => 'Text Only • 1.000 pesan/bulan, tanpa watermark, notifikasi perangkat.',
-                'price_monthly' => 25000,
-                'max_devices' => 1,
-                'monthly_message_limit' => 1000,
-                'max_contacts' => 2500,
-                'media_retention_days' => 7,
-                'features' => [
-                    'webhook' => true,
-                    'media_send' => false,
-                    'number_check' => true,
-                    'csv_import' => true,
-                    'autoreply_spreadsheet' => false,
-                    'remove_watermark' => true,
-                    'device_notification' => true,
-                    'max_cs_agents' => 0,
-                ],
-                'is_public' => true,
-                'is_active' => true,
-            ],
-        );
-
-        Plan::query()->updateOrCreate(
-            ['slug' => 'regular'],
-            [
-                'name' => 'Regular',
-                'description' => 'Text Only • 10.000 pesan/bulan, autoreply spreadsheet & 2 CS Agent.',
-                'price_monthly' => 66000,
-                'max_devices' => 1,
-                'monthly_message_limit' => 10000,
-                'max_contacts' => 10000,
-                'media_retention_days' => 7,
-                'features' => [
-                    'webhook' => true,
-                    'media_send' => false,
+                    'media_send' => true,
                     'number_check' => true,
                     'csv_import' => true,
                     'autoreply_spreadsheet' => true,
                     'remove_watermark' => true,
-                    'device_notification' => true,
-                    'max_cs_agents' => 2,
+                    'max_cs_agents' => null,
                 ],
                 'is_public' => true,
                 'is_active' => true,
@@ -114,57 +64,33 @@ class DatabaseSeeder extends Seeder
         );
 
         Plan::query()->updateOrCreate(
-            ['slug' => 'regular-pro'],
+            ['slug' => 'watermark'],
             [
-                'name' => 'Regular Pro',
-                'description' => 'Text Only • 25.000 pesan/bulan, autoreply spreadsheet & 2 CS Agent.',
-                'price_monthly' => 110000,
-                'max_devices' => 1,
-                'monthly_message_limit' => 25000,
-                'max_contacts' => 25000,
-                'media_retention_days' => 14,
-                'features' => [
-                    'webhook' => true,
-                    'media_send' => false,
-                    'number_check' => true,
-                    'csv_import' => true,
-                    'autoreply_spreadsheet' => true,
-                    'remove_watermark' => true,
-                    'device_notification' => true,
-                    'max_cs_agents' => 2,
-                ],
-                'is_public' => true,
-                'is_active' => true,
-            ],
-        );
-
-        Plan::query()->updateOrCreate(
-            ['slug' => 'master'],
-            [
-                'name' => 'Master',
-                'description' => 'Text Only • Unlimited pesan/bulan, autoreply spreadsheet & 4 CS Agent.',
-                'price_monthly' => 175000,
+                'name' => 'Watermark',
+                'description' => 'Semua pesan keluar otomatis menyertakan "Send by wa.yodi.my.id" di bagian akhir.',
+                'price_monthly' => 0,
                 'max_devices' => 1,
                 'monthly_message_limit' => null,
                 'max_contacts' => null,
-                'media_retention_days' => 14,
+                'media_retention_days' => 0,
                 'features' => [
                     'webhook' => true,
-                    'media_send' => false,
+                    'media_send' => true,
                     'number_check' => true,
                     'csv_import' => true,
                     'autoreply_spreadsheet' => true,
-                    'remove_watermark' => true,
-                    'device_notification' => true,
-                    'max_cs_agents' => 4,
+                    'remove_watermark' => false,
+                    'max_cs_agents' => null,
                 ],
                 'is_public' => true,
                 'is_active' => true,
             ],
         );
 
-        // Nonaktifkan paket placeholder lama agar daftar harga publik bersih mengikuti 5 tier di atas.
-        Plan::query()->whereIn('slug', ['starter', 'pro-business'])->update(['is_public' => false, 'is_active' => false]);
+        // Nonaktifkan paket lama agar hanya 2 paket aktif (Unlimited & Watermark) yang tampil & bisa dipilih.
+        Plan::query()
+            ->whereIn('slug', ['starter', 'pro-business', 'free', 'lite', 'regular', 'regular-pro', 'master'])
+            ->update(['is_public' => false, 'is_active' => false]);
 
         // 2. Seed Primary Local Go WA Engine Node
         $nodeCfg = config('wagateway.default_node');

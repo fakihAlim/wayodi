@@ -31,6 +31,7 @@ class AppPanelProvider extends PanelProvider
             ->login()
             ->profile()
             ->brandName(config('app.name', 'WA Gateway'))
+            ->favicon(asset('favicon.svg'))
             ->font('Inter')
             ->sidebarWidth('15.5rem')
             ->colors([
@@ -69,8 +70,8 @@ class AppPanelProvider extends PanelProvider
                 Authenticate::class,
             ]);
 
-        if (config('wagateway.registration_enabled', false)) {
-            $panel->registration();
+        if (config('wagateway.registration_enabled', true)) {
+            $panel->registration(\App\Filament\App\Pages\Auth\Register::class);
         }
 
         return $panel;

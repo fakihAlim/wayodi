@@ -17,6 +17,13 @@ class HealthAlertService
 {
     public const DEFAULT_ALERT_EMAIL = 'yodi@uvers.ac.id';
 
+    protected ?string $lastError = null;
+
+    public function getLastError(): ?string
+    {
+        return $this->lastError;
+    }
+
     public function getAlertEmail(): string
     {
         $email = trim((string) SystemSetting::getValue('alert_email', self::DEFAULT_ALERT_EMAIL));
@@ -281,6 +288,7 @@ class HealthAlertService
         array $details = [],
         ?string $overrideEmail = null,
     ): bool {
+        $this->lastError = null;
         $recipient = $overrideEmail ?: $this->getAlertEmail();
 
         try {
@@ -293,6 +301,7 @@ class HealthAlertService
 
             return true;
         } catch (Throwable $e) {
+            $this->lastError = $e->getMessage();
             Log::error('Gagal mengirim email alert kesehatan sistem', [
                 'recipient' => $recipient,
                 'title' => $title,

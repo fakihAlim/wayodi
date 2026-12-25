@@ -3,6 +3,7 @@
 namespace App\Filament\Admin\Resources;
 
 use App\Filament\Admin\Resources\TenantResource\Pages;
+use App\Models\AuditLog;
 use App\Models\Plan;
 use App\Models\Tenant;
 use BackedEnum;
@@ -56,7 +57,22 @@ class TenantResource extends Resource
 
                 TextColumn::make('subscription.status')
                     ->label('Status Paket')
-                    ->badge(),
+                    ->badge()
+                    ->color(fn (?string $state): string => match ($state) {
+                        'active' => 'success',
+                        'pending_approval' => 'warning',
+                        'trialing' => 'info',
+                        'expired', 'canceled' => 'danger',
+                        default => 'gray',
+                    })
+                    ->formatStateUsing(fn (?string $state): string => match ($state) {
+                        'pending_approval' => 'Menunggu Verifikasi',
+                        'active' => 'Aktif',
+                        'trialing' => 'Trial',
+                        'expired' => 'Kedaluwarsa',
+                        'canceled' => 'Ditolak / Batal',
+                        default => $state ?: '—',
+                    }),
 
                 TextColumn::make('subscription.messages_used')
                     ->label('Pesan Terpakai')
@@ -71,21 +87,104 @@ class TenantResource extends Resource
                     ->boolean(),
             ])
             ->recordActions([
+                Action::make('approveRegistration')
+                    ->label('Verifikasi & Pilih Paket')
+                    ->icon('heroicon-o-check-badge')
+                    ->color('success')
+                    ->visible(fn (Tenant $record): bool => ! $record->is_active || $record->subscription?->status === 'pending_approval')
+                    ->schema([
+                        Select::make('plan_id')
+                            ->label('Pilih Paket')
+                            ->options(fn (): array => Plan::query()
+                                ->where('is_active', true)
+                                ->where('is_public', true)
+                                ->orderBy('name')
+                                ->pluck('name', 'id')
+                                ->all())
+                            ->helperText('Pilih Unlimited (tanpa watermark) atau Watermark (otomatis "Send by wa.yodi.my.id").')
+                            ->required(),
+
+                        DateTimePicker::make('expires_at')
+                            ->label('Berlaku Hingga (Kosong = Tanpa Kedaluwarsa)')
+                            ->nullable(),
+                    ])
+                    ->action(function (Tenant $record, array $data): void {
+                        $plan = Plan::query()->find((int) $data['plan_id']);
+                        $record->update(['is_active' => true]);
+                        $record->owner?->update(['is_active' => true]);
+
+                        $record->subscription()->updateOrCreate(
+                            ['tenant_id' => $record->id],
+                            [
+                                'plan_id' => (int) $data['plan_id'],
+                                'status' => 'active',
+                                'starts_at' => now(),
+                                'expires_at' => $data['expires_at'] ?: null,
+                                'messages_used' => 0,
+                                'period_resets_at' => now()->addMonth(),
+                            ],
+                        );
+
+                        AuditLog::record('tenant.verified', $record, [
+                            'owner_email' => $record->owner?->email,
+                            'plan_slug' => $plan?->slug,
+                            'plan_name' => $plan?->name,
+                        ], $record->id);
+
+                        Notification::make()
+                            ->title('Akun diverifikasi & diaktifkan')
+                            ->body("{$record->name} aktif dengan paket " . ($plan?->name ?? '-') . '.')
+                            ->success()
+                            ->send();
+                    }),
+
+                Action::make('rejectRegistration')
+                    ->label('Tolak / Nonaktifkan')
+                    ->icon('heroicon-o-x-circle')
+                    ->color('danger')
+                    ->visible(fn (Tenant $record): bool => $record->subscription?->status === 'pending_approval')
+                    ->requiresConfirmation()
+                    ->action(function (Tenant $record): void {
+                        $record->update(['is_active' => false]);
+                        $record->owner?->update(['is_active' => false]);
+                        $record->subscription()?->update(['status' => 'canceled']);
+
+                        AuditLog::record('tenant.rejected', $record, [
+                            'owner_email' => $record->owner?->email,
+                        ], $record->id);
+
+                        Notification::make()
+                            ->title('Pendaftaran ditolak / dinonaktifkan')
+                            ->warning()
+                            ->send();
+                    }),
+
                 Action::make('assignSubscription')
                     ->label('Ubah Paket / Kuota')
-                    ->icon('heroicon-o-ArrowsRightLeft')
                     ->icon('heroicon-o-credit-card')
                     ->color('info')
                     ->schema([
                         Select::make('plan_id')
                             ->label('Pilih Paket')
-                            ->options(fn (): array => Plan::query()->pluck('name', 'id')->all())
+                            ->options(fn (Tenant $record): array => Plan::query()
+                                ->where(function ($q) use ($record): void {
+                                    $q->where(function ($sub): void {
+                                        $sub->where('is_active', true)->where('is_public', true);
+                                    });
+                                    if ($record->subscription?->plan_id) {
+                                        $q->orWhere('id', $record->subscription->plan_id);
+                                    }
+                                })
+                                ->orderBy('name')
+                                ->pluck('name', 'id')
+                                ->all())
                             ->default(fn (Tenant $record) => $record->subscription?->plan_id)
                             ->required(),
 
                         Select::make('status')
                             ->options([
                                 'active' => 'Active',
+                                'pending_approval' => 'Menunggu Verifikasi',
                                 'trialing' => 'Trialing',
                                 'expired' => 'Expired',
                                 'canceled' => 'Canceled',
@@ -117,6 +216,17 @@ class TenantResource extends Resource
                             ['tenant_id' => $record->id],
                             $updates + ['starts_at' => $record->subscription?->starts_at ?? now()],
                         );
+
+                        if ($data['status'] === 'active') {
+                            $record->update(['is_active' => true]);
+                            $record->owner?->update(['is_active' => true]);
+                        }
+
+                        $plan = Plan::query()->find((int) $data['plan_id']);
+                        AuditLog::record('tenant.plan_changed', $record, [
+                            'plan_slug' => $plan?->slug,
+                            'status' => $data['status'],
+                        ], $record->id);
 
                         Notification::make()->title('Paket workspace berhasil diperbarui')->success()->send();
                     }),

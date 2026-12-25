@@ -64,6 +64,28 @@
                     <div style="font-size: 0.75rem; opacity: 0.7;">Heartbeat Worker Terakhir</div>
                     <div style="font-family: monospace; font-size: 0.75rem;">{{ $lastWorkerHeartbeat ?? 'Belum tercatat' }}</div>
                 </div>
+                <div style="border-top: 1px solid rgba(148, 163, 184, 0.25); padding-top: 0.75rem;">
+                    <div style="font-size: 0.75rem; opacity: 0.7;">Mailer Aktif (.env)</div>
+                    <div style="font-weight: 600; color: {{ in_array($activeMailer, ['log', 'array'], true) ? '#d97706' : '#059669' }};">
+                        {{ $activeMailer }}
+                        @if ($activeMailer === 'smtp' && $mailHost !== '')
+                            ({{ $mailHost }}:{{ $mailPort }})
+                        @endif
+                    </div>
+                    <div style="font-size: 0.75rem; opacity: 0.75; margin-top: 2px;">From: {{ $mailFrom ?: '-' }}</div>
+                </div>
+
+                @if (in_array($activeMailer, ['log', 'array'], true))
+                    <div style="padding: 0.65rem 0.75rem; border-radius: 0.5rem; border: 1px solid rgba(217, 119, 6, 0.4); background: rgba(254, 243, 199, 0.35); font-size: 0.75rem; line-height: 1.5;">
+                        <strong>Perhatian:</strong> <code>MAIL_MAILER={{ $activeMailer }}</code> tidak mengirim email asli (hanya menulis ke <code>storage/logs/laravel.log</code>). Atur SMTP di <code>apps/web/.env</code> VPS lalu jalankan <code>php8.5 artisan optimize</code>.
+                    </div>
+                @endif
+
+                @if ($lastTestError)
+                    <div style="padding: 0.65rem 0.75rem; border-radius: 0.5rem; border: 1px solid rgba(220, 38, 38, 0.35); background: rgba(254, 226, 226, 0.35); font-size: 0.75rem; color: #dc2626; word-break: break-word;">
+                        <strong>Error terakhir:</strong> {{ $lastTestError }}
+                    </div>
+                @endif
             </div>
         </x-filament::section>
     </div>
