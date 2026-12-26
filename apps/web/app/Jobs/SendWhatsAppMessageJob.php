@@ -140,6 +140,7 @@ class SendWhatsAppMessageJob implements ShouldQueue
                 'error_message' => null,
             ];
             if ($watermarked) {
+                $updateData['body'] = $payload['text'];
                 $updateData['metadata'] = $meta;
             }
             $message->update($updateData);

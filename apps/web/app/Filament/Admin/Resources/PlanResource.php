@@ -38,6 +38,7 @@ class PlanResource extends Resource
             TextInput::make('max_contacts')->label('Maks Kontak (Kosong = Unlimited)')->numeric()->nullable(),
             TextInput::make('media_retention_days')->label('Retensi Media (Hari)')->numeric()->default(7)->required(),
             Textarea::make('description')->label('Deskripsi')->columnSpanFull(),
+            Toggle::make('features.remove_watermark')->label('Tanpa Watermark ("Send by wa.yodi.my.id")')->default(true),
             Toggle::make('is_public')->label('Tampilkan di Halaman Publik SaaS')->default(true),
             Toggle::make('is_active')->label('Aktif')->default(true),
         ]);

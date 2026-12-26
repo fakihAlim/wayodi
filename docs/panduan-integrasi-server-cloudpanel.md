@@ -185,9 +185,9 @@ Salin dan sesuaikan konfigurasi supervisor:
 apt update && apt install -y supervisor
 
 cat > /etc/supervisor/conf.d/wagateway-worker.conf << 'EOF'
-[program:wagateway-wa-outbound]
+[program:wagateway-wa-priority]
 process_name=%(program_name)s_%(process_num)02d
-command=/usr/bin/php8.3 /home/wa-yodi/htdocs/wa.yodi.my.id/apps/web/artisan queue:work redis --queue=wa-outbound --sleep=1 --tries=1 --timeout=90 --memory=256 --max-jobs=1000
+command=/usr/bin/php8.5 /home/wa-yodi/htdocs/wa.yodi.my.id/apps/web/artisan queue:work redis --queue=wa-priority,wa-outbound --sleep=1 --tries=1 --timeout=90 --memory=256 --max-jobs=1000
 autostart=true
 autorestart=true
 stopasgroup=true
@@ -195,12 +195,25 @@ killasgroup=true
 user=wa-yodi
 numprocs=2
 redirect_stderr=true
-stdout_logfile=/home/wa-yodi/logs/worker-wa-outbound.log
+stdout_logfile=/home/wa-yodi/logs/worker-wa-priority.log
+stopwaitsecs=30
+
+[program:wagateway-wa-broadcast]
+process_name=%(program_name)s_%(process_num)02d
+command=/usr/bin/php8.5 /home/wa-yodi/htdocs/wa.yodi.my.id/apps/web/artisan queue:work redis --queue=wa-broadcast --sleep=2 --tries=1 --timeout=90 --memory=256 --max-jobs=1000
+autostart=true
+autorestart=true
+stopasgroup=true
+killasgroup=true
+user=wa-yodi
+numprocs=1
+redirect_stderr=true
+stdout_logfile=/home/wa-yodi/logs/worker-wa-broadcast.log
 stopwaitsecs=30
 
 [program:wagateway-webhooks]
 process_name=%(program_name)s_%(process_num)02d
-command=/usr/bin/php8.3 /home/wa-yodi/htdocs/wa.yodi.my.id/apps/web/artisan queue:work redis --queue=webhooks,default --sleep=2 --tries=3 --timeout=30 --memory=256 --max-jobs=1000
+command=/usr/bin/php8.5 /home/wa-yodi/htdocs/wa.yodi.my.id/apps/web/artisan queue:work redis --queue=webhooks,default --sleep=2 --tries=3 --timeout=30 --memory=256 --max-jobs=1000
 autostart=true
 autorestart=true
 stopasgroup=true

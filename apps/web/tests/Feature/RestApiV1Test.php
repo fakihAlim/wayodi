@@ -106,7 +106,7 @@ class RestApiV1Test extends TestCase
             ->assertJsonPath('data.status', 'queued')
             ->assertJsonPath('data.metadata.order_id', 'ORD-99');
 
-        Queue::assertPushedOn('wa-outbound', SendWhatsAppMessageJob::class);
+        Queue::assertPushedOn('wa-priority', SendWhatsAppMessageJob::class);
 
         $msgId = $response->json('data.id');
         $this->getJson("/api/v1/messages/{$msgId}", [

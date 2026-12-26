@@ -223,7 +223,7 @@ class MessageResource extends Resource
                             'queued_at' => now(),
                         ]);
 
-                        SendWhatsAppMessageJob::dispatch($record->id)->onQueue('wa-outbound');
+                        SendWhatsAppMessageJob::dispatch($record->id)->onQueue('wa-priority');
 
                         Notification::make()
                             ->title('Pesan dimasukkan kembali ke antrean kirim')
